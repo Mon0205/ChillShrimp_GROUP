@@ -16,7 +16,7 @@ test('waits through failed /health answers until the AI service is up', async (t
 })
 
 test('gives up with the last problem once the wake timeout is spent', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 503 }))
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 503, json: async () => null }))
   await assert.rejects(
     waitForAiService({ baseUrl: 'http://ai.test', timeoutMs: 50, retryDelayMs: 10 }),
     /did not become ready .*HTTP 503/,

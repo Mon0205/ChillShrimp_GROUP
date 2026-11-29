@@ -1,11 +1,18 @@
 <script setup>
+import { provide, shallowRef } from 'vue'
+import AlertBell from './components/alerts/AlertBell.vue'
 import { useToast } from './composables/toast.js'
 const toast = useToast()
+const alertBellTarget = shallowRef(null)
+provide('alertBellTarget', alertBellTarget)
 </script>
 
 <template>
   <v-app>
     <router-view />
+    <Teleport :to="alertBellTarget || 'body'" :disabled="!alertBellTarget">
+      <div v-show="alertBellTarget"><AlertBell /></div>
+    </Teleport>
     <v-snackbar v-model="toast.visible" :timeout="5000" :color="toast.color" location="top end">
       {{ toast.message }}
       <template #actions><v-btn icon="mdi-close" variant="text" size="small" aria-label="Đóng thông báo" @click="toast.visible = false" /></template>

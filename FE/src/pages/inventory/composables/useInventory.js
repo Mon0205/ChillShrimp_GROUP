@@ -2,7 +2,7 @@ import { formatDateTime, toDateTimeInput, fromDateTimeInput } from '../../../uti
 
 import { computed, onMounted, ref, watch } from 'vue'
 
-import { selectFarm, useFarmContext } from '../../../composables/farm-context.js'
+import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 
@@ -95,14 +95,14 @@ export function useInventory() {
   function formatNumber(value, digits = 3) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: digits }) }
 
   async function loadFarms() {
-    farms.value = (await api('/farms')).data
-    farmContext.farms = farms.value
-    farmContext.ready = true
-    if (!farms.value.some((farm) => farm.id === farmId.value)) selectFarm(farms.value[0]?.id || '')
+    await loadFarmContext()
+    farms.value = farmContext.farms
   }
 
+  let supplyListRequest = 0
   async function loadSupplies() {
-    if (!farmId.value) { supplies.value = []; return }
+    const request = ++supplyListRequest
+    if (!farmId.value) { supplies.value = []; listLoading.value = false; return }
     listLoading.value = true
     error.value = ''
     try {
@@ -111,13 +111,15 @@ export function useInventory() {
       if (categoryFilter.value) params.set('category', categoryFilter.value)
       if (lowStockOnly.value) params.set('lowStock', 'true')
       const result = await api(farmUrl(`/inventory-supplies?${params}`))
+      if (request !== supplyListRequest) return
       supplies.value = result.data.items
       pagination.value = result.data.pagination
     } catch (err) {
+      if (request !== supplyListRequest) return
       supplies.value = []
       error.value = err.message
       showToast(err.message, 'error')
-    } finally { listLoading.value = false }
+    } finally { if (request === supplyListRequest) listLoading.value = false }
   }
 
   async function loadPage() {
@@ -127,8 +129,6 @@ export function useInventory() {
     catch (err) { error.value = err.message; showToast(err.message, 'error') }
     finally { loading.value = false }
   }
-
-  function applyFilters() { page.value = 1; loadSupplies() }
 
   function openCreate() {
     editingSupply.value = null
@@ -273,15 +273,10 @@ async function openImportHistory(supply, requestedPage = 1, requestedSize = 10) 
 
 
 
-  watch(farmId, () => { page.value = 1; loadSupplies() })
-  watch(page, loadSupplies)
-  watch(pageSize, () => { if (page.value === 1) loadSupplies(); else page.value = 1 })
-  watch([categoryFilter, lowStockOnly], applyFilters)
-  watch(query, (_value, _previous, onCleanup) => {
-    const timer = setTimeout(applyFilters, 300)
-    onCleanup(() => clearTimeout(timer))
-  })
+  const filters = [farmId, pageSize, categoryFilter, lowStockOnly, query]
+  watch(filters, () => { page.value = 1 }, { flush: 'sync' })
+  watch([...filters, page], loadSupplies)
   onMounted(loadPage)
 
-  return { supplies, loading, listLoading, saving, deleting, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, dialog, formRef, editingSupply, deletingSupply, form, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, farmId, canManage, pageCount, categoryOptions, categoryNames, requiredRule, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, importQuantityRule, importPriceRule, importDateRule, adjustmentQuantityRule, adjustmentDateRule, formatNumber, loadSupplies, applyFilters, openCreate, openEdit, openImport, submitImport, openImportHistory, openAdjustment, submitAdjustment, openAdjustmentHistory, formatDateTime, saveSupply, deleteSupply, ref }
+  return { supplies, loading, listLoading, saving, deleting, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, dialog, formRef, editingSupply, deletingSupply, form, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, farmId, canManage, pageCount, categoryOptions, categoryNames, requiredRule, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, importQuantityRule, importPriceRule, importDateRule, adjustmentQuantityRule, adjustmentDateRule, formatNumber, loadSupplies, openCreate, openEdit, openImport, submitImport, openImportHistory, openAdjustment, submitAdjustment, openAdjustmentHistory, formatDateTime, saveSupply, deleteSupply, ref }
 }

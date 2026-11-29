@@ -5,7 +5,7 @@ import Pagination from '../../components/pagination/index.vue'
 import LoadingIndicator from '../../components/loading/index.vue'
 import AppShell from '../../components/shell/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { selectFarm, useFarmContext } from '../../composables/farm-context.js'
+import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
 
@@ -24,10 +24,8 @@ function farmUrl(path = '') { return `/farms/${encodeURIComponent(farmId.value)}
 function formatNumber(value) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) }
 
 async function loadFarms() {
-  farms.value = (await api('/farms')).data
-  farmContext.farms = farms.value
-  farmContext.ready = true
-  if (!farms.value.some((farm) => farm.id === farmId.value)) selectFarm(farms.value[0]?.id || '')
+  await loadFarmContext()
+  farms.value = farmContext.farms
 }
 
 async function loadTransactions() {
@@ -102,26 +100,6 @@ watch(pageSize, () => { if (page.value === 1) loadTransactions(); else page.valu
 </template>
 
 <style scoped>
-.usage-page { color:#173f3a; }
-.page-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; margin-bottom:20px; }
-.eyebrow { margin:0 0 8px; color:#078575; font-size:10px; font-weight:800; letter-spacing:1px; }
-h1 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }
-.subtitle { margin:8px 0 0; color:#71827e; font-size:13px; }
-.state-message { padding:34px 20px; border:1px solid #dbe9e5; border-radius:8px; color:#71827e; background:#fff; text-align:center; }
-.error-state { color:#a33b3b; }
-.table-wrap { overflow:hidden; border:1px solid #dbe9e5; border-radius:8px; background:#fff; }
-.usage-table :deep(th) { color:#71827e; font-size:10px; font-weight:800; text-transform:uppercase; white-space:nowrap; }
-.usage-table :deep(td) { color:#34514c; font-size:12px; }
-.usage-table small { display:block; color:#83918e; font-size:10px; }
-.notes-cell { max-width:260px; }
-.empty-row { height:100px; color:#83918e !important; text-align:center; }
-.table-footer { display:flex; align-items:center; justify-content:space-between; min-height:52px; padding:0 14px; border-top:1px solid #e5eeeb; color:#71827e; font-size:11px; }
-.pager { display:flex; align-items:center; gap:8px; }
-.form-card { border-radius:8px !important; }
-.form-card :deep(.v-card-title) { padding:20px 22px 8px; font-size:18px; font-weight:800; }
-.form-card :deep(.v-card-text) { padding:12px 22px; }
-.form-alert { margin-bottom:12px; }
-@media(max-width:760px) { .page-heading { align-items:flex-start; flex-direction:column; }.table-wrap { overflow-x:auto; } }
 
 .usage-page { color:#173f3a; }
 .page-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; margin-bottom:20px; }

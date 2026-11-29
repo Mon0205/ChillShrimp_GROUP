@@ -1,10 +1,11 @@
 <script setup>
+import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
 import { singleFlight } from '../../utils/single-flight.js'
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import tankIllustration from '../../assets/ponds/tank-photo.png'
 import AppShell from '../../components/shell/index.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { selectFarm, useFarmContext } from '../../composables/farm-context.js'
+import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
 
@@ -25,6 +26,7 @@ const technicians = ref([])
 const techniciansLoading = ref(false)
 const technicianError = ref('')
 let technicianRequest = 0
+let tankListRequest = 0
 const form = ref({ code: '', name: '', areaId: '', responsibleUserId: '', tankType: '', volumeM3: '', description: '' })
 const search = ref('')
 const statusFilter = ref('')
@@ -110,11 +112,8 @@ function queryString() {
 }
 
 async function loadFarms() {
-  const result = await api('/farms')
-  farms.value = result.data
-  farmContext.farms = result.data
-  farmContext.ready = true
-  if (!farms.value.some((farm) => farm.id === farmId.value)) selectFarm(farms.value[0]?.id || '')
+  await loadFarmContext()
+  farms.value = farmContext.farms
 }
 
 async function loadAreas() {
@@ -124,17 +123,19 @@ async function loadAreas() {
 }
 
 async function loadTanks() {
-  if (!farmId.value) { tanks.value = []; return }
+  const request = ++tankListRequest
+  if (!farmId.value) { tanks.value = []; tanksLoading.value = false; return }
   tanksLoading.value = true
   error.value = ''
   try {
     const query = queryString()
     const result = await api(`/farms/${encodeURIComponent(farmId.value)}/ponds-tanks${query ? `?${query}` : ''}`)
-    tanks.value = result.data
+    if (request === tankListRequest) tanks.value = result.data
   } catch (err) {
+    if (request !== tankListRequest) return
     tanks.value = []
     error.value = err.message
-  } finally { tanksLoading.value = false }
+  } finally { if (request === tankListRequest) tanksLoading.value = false }
 }
 
 async function loadPage() {
@@ -256,7 +257,7 @@ onMounted(loadPage)
       <div class="pond-toolbar">
         <nav class="area-tabs" aria-label="Lọc khu vực"><button type="button" :class="{ active: !areaFilter }" :aria-pressed="!areaFilter" @click="areaFilter = ''">Tất cả khu vực</button><button v-for="group in tankGroups" :key="group.key" type="button" :class="{active:areaFilter === group.key}" :aria-pressed="areaFilter === group.key" @click="areaFilter = group.key">{{ group.name }}</button></nav>
         <div class="list-controls">
-          <v-text-field class="list-filter-search" aria-label="Tìm ao bể" placeholder="Tìm mã, tên ao/bể…" v-model="search" prepend-inner-icon="mdi-magnify" variant="outlined" density="compact" hide-details clearable />
+          <SearchAutocomplete :key="farmId" class="list-filter-search" aria-label="Tìm ao bể" placeholder="Tìm mã, tên ao/bể…" v-model="search" variant="outlined" density="compact" hide-details />
           <v-select aria-label="Trạng thái" v-model="statusFilter" :items="[{title:'Tất cả trạng thái',value:''},...statusOptions]" variant="outlined" density="compact" hide-details />
           <v-select aria-label="Loại ao bể" v-model="typeFilter" :items="[{title:'Tất cả loại',value:''},...typeOptions]" variant="outlined" density="compact" hide-details />
         </div>

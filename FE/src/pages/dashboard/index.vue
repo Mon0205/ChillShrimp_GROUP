@@ -222,7 +222,12 @@ onBeforeUnmount(() => { summaryController?.abort(); feedingController?.abort() }
 
 <style scoped>
 .dashboard { display: grid; gap: 18px; min-width: 0; color: #1f3a35; }
-.welcome { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; padding: 24px 28px; border: 1px solid #d8e8e2; border-radius: 16px; background: linear-gradient(110deg, #e7f4ee, #f5faf7); color: #175647; }
+.welcome { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; padding: 27px 30px; border: 1px solid #124d4a; border-radius: 20px; background: radial-gradient(ellipse at 95% 0%, #258a79 0%, transparent 52%), #124d4a; color: #fff; }
+.welcome h1, .welcome .page-kicker { color: inherit !important; }
+.welcome .page-kicker { color: #b1e5d9 !important; }
+.welcome .heading p { color: #dcf2eb !important; }
+.welcome .refresh { color: #d9f6ee; }
+.welcome .refresh :deep(.v-btn) { color: #fff !important; }
 .heading { display: grid; gap: 6px; }
 h1 { margin: 0; color: #134e4a; font-size: clamp(1.7rem, 3vw, 1.75rem); }
 .heading p { margin: 0; color: #5f716d; font-size: 14px; }

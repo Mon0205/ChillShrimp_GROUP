@@ -15,7 +15,11 @@ export function setAlertSocketUser(nextUserId) {
   if (!nextUserId) return
 
   const origin = new URL(baseUrl, window.location.origin).origin
-  const current = socket = io(origin, { withCredentials: true, autoConnect: false })
+  const current = socket = io(origin, {
+    transports: ['websocket'],
+    withCredentials: true,
+    autoConnect: false,
+  })
   const notify = change => {
     if (socket !== current) return
     for (const listener of subscribers) listener(change)
@@ -31,7 +35,12 @@ export function setAlertSocketUser(nextUserId) {
     window.dispatchEvent(new Event('auth:session-expired'))
   }
   for (const event of events) current.on(event, payload => notify({ ...payload, event }))
-  current.on('connect', () => notify({ event: 'connect' }))
+  let hasConnected = false
+  current.on('connect', () => {
+    const reconnected = hasConnected
+    hasConnected = true
+    notify({ event: 'connect', reconnected })
+  })
   current.on('session:expired', expire)
   current.on('connect_error', error => [401, 403].includes(error.data?.status) ? expire() : retry())
   current.on('disconnect', retry)

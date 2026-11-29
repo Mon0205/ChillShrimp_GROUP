@@ -1,11 +1,11 @@
 <script setup>
-import { formatDate, formatDateTime, toDateInput, startOfDay, endOfDay } from '../../utils/datetime.js'
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import AppShell from '../../components/shell/index.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { loadFarmContext, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
+import { formatDate, formatDateTime, toDateInput, startOfDay, endOfDay } from '../../utils/datetime.js'
 
 const farmContext = useFarmContext()
 const loading = ref(true)
@@ -13,8 +13,10 @@ const error = ref('')
 const reportLoading = ref(false)
 const reportError = ref('')
 const feedingReport = ref(null)
+const reportPeriod = ref(null)
 const reportTanks = ref([])
-const reportFilters = ref(defaultReportFilters())
+const emptyReportFilters = () => ({ from: '', to: '', tankId: '' })
+const reportFilters = ref(emptyReportFilters())
 let reportRequest = 0
 let tankRequest = 0
 let disposed = false
@@ -24,14 +26,23 @@ const selectedFarm = computed(() => farms.value.find((farm) => farm.id === farmC
 const canViewFeedingReport = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(selectedFarm.value?.role))
 const selectedScope = computed(() => ['OWNER', 'FARM_MANAGER'].includes(selectedFarm.value?.role) ? 'Toàn trại' : selectedFarm.value?.area?.name || 'Khu vực được gán')
 
-function defaultReportFilters() {
-  const from = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000)
-  return { from: toDateInput(from), to: toDateInput(), tankId: '' }
+function reportDate(value, isEnd = false) {
+  return isEnd ? endOfDay(value) : startOfDay(value)
 }
 
-function reportDate(value, isEnd = false) {
-  return (isEnd ? endOfDay(value) : startOfDay(value)).toISOString()
+// Monday to Sunday of the current week in Vietnam, whatever the device's time zone.
+function currentWeek() {
+  const noon = Date.parse(`${toDateInput()}T12:00:00Z`)
+  const monday = noon - ((new Date(noon).getUTCDay() + 6) % 7) * 86400000
+  const day = (time) => new Date(time).toISOString().slice(0, 10)
+  return { from: startOfDay(day(monday)), to: endOfDay(day(monday + 6 * 86400000)), weekly: true }
 }
+
+const reportPeriodLabel = computed(() => {
+  if (!reportPeriod.value) return ''
+  const { from, to, weekly } = reportPeriod.value
+  return `${weekly ? 'Tuần này' : 'Khoảng ngày đã chọn'} · ${formatDate(from)} – ${formatDate(to)}`
+})
 
 function formatReportAmount(value, digits = 3) {
   return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: digits })
@@ -58,22 +69,19 @@ async function loadFeedingTanks() {
   }
 }
 
-async function loadFeedingReport() {
+async function loadFeedingReport(period) {
   const request = ++reportRequest
   const farmId = farmContext.farmId
   feedingReport.value = null
   reportError.value = ''
   reportLoading.value = false
   if (!farmId || !canViewFeedingReport.value) return
-  if (!reportFilters.value.from || !reportFilters.value.to || reportFilters.value.from > reportFilters.value.to) {
-    reportError.value = 'Chọn khoảng ngày hợp lệ.'
-    return
-  }
+  reportPeriod.value = period
   reportLoading.value = true
   const current = () => !disposed && request === reportRequest && farmId === farmContext.farmId
   try {
-    const params = new URLSearchParams({ from: reportDate(reportFilters.value.from), to: reportDate(reportFilters.value.to, true) })
-    if (reportFilters.value.tankId) params.set('tankId', reportFilters.value.tankId)
+    const params = new URLSearchParams({ from: period.from.toISOString(), to: period.to.toISOString() })
+    if (period.tankId) params.set('tankId', period.tankId)
     const response = await api(`/farms/${encodeURIComponent(farmId)}/reports/feeding?${params}`)
     if (current()) feedingReport.value = response.data
   } catch (err) {
@@ -81,22 +89,39 @@ async function loadFeedingReport() {
   } finally { if (current()) reportLoading.value = false }
 }
 
+function applyReportFilters() {
+  const { from, to, tankId } = reportFilters.value
+  if (!from || !to || from > to) {
+    reportError.value = 'Chọn khoảng ngày hợp lệ.'
+    return
+  }
+  return loadFeedingReport({ from: reportDate(from), to: reportDate(to, true), tankId })
+}
+
+function loadFarmReport() {
+  return Promise.all([loadFeedingTanks(), loadFeedingReport(currentWeek())])
+}
+
 async function loadDashboard() {
   try {
     await loadFarmContext()
     if (disposed) return
     loading.value = false
-    await Promise.all([loadFeedingTanks(), loadFeedingReport()])
+    await loadFarmReport()
   }
   catch (err) { error.value = err.message; showToast(err.message, 'error') }
   finally { loading.value = false }
 }
 
-watch(() => [farmContext.farmId, selectedFarm.value?.role, selectedFarm.value?.area?.id], () => {
-  reportFilters.value = defaultReportFilters()
-  reportTanks.value = []
-  if (!loading.value) Promise.all([loadFeedingTanks(), loadFeedingReport()])
-}, { flush: 'sync' })
+watch([() => farmContext.farmId, () => selectedFarm.value?.role, () => selectedFarm.value?.area?.id], () => {
+  reportRequest++
+  reportFilters.value = emptyReportFilters()
+  feedingReport.value = null
+  reportPeriod.value = null
+  reportLoading.value = false
+  reportError.value = ''
+  if (!loading.value) void loadFarmReport()
+})
 
 onMounted(loadDashboard)
 </script>
@@ -112,16 +137,19 @@ onMounted(loadDashboard)
           <div><span class="eyebrow">BÁO CÁO VẬN HÀNH</span><h2>Thức ăn đã ghi nhận</h2><p>{{ selectedScope }} · Nhật ký cho ăn đã lưu</p></div>
           <v-btn to="/feeding-logs" color="primary" variant="outlined">Mở nhật ký</v-btn>
         </div>
-        <div class="report-filters list-controls">
+        <div class="report-layout">
+        <div class="report-filters list-controls" role="group" aria-label="Bộ lọc báo cáo">
           <v-text-field v-model="reportFilters.from" type="date" aria-label="Từ ngày" prefix="Từ ngày" density="compact" variant="outlined" hide-details />
           <v-text-field v-model="reportFilters.to" type="date" aria-label="Đến ngày" prefix="Đến ngày" density="compact" variant="outlined" hide-details />
           <v-select :model-value="reportFilters.tankId || null" @update:model-value="reportFilters.tankId = $event ?? ''" :items="reportTanks" item-title="name" item-value="id" aria-label="Ao/bể" placeholder="Ao/bể" clearable density="compact" variant="outlined" hide-details />
-          <v-btn color="primary" :loading="reportLoading" @click="loadFeedingReport">Cập nhật</v-btn>
+          <v-btn color="primary" :loading="reportLoading" :disabled="!reportFilters.from || !reportFilters.to" @click="applyReportFilters">Cập nhật</v-btn>
         </div>
+        <div class="report-results">
+        <p v-if="reportPeriodLabel" class="report-period">{{ reportPeriodLabel }}</p>
         <v-progress-linear v-if="reportLoading" indeterminate color="primary" />
         <div v-else-if="reportError" class="notice error-notice">{{ reportError }}</div>
         <template v-else-if="feedingReport">
-          <div class="report-meta">{{ feedingReport.totalFeedings }} lần ghi nhận trong khoảng đã chọn</div>
+          <div class="report-meta">{{ feedingReport.totalFeedings }} lần ghi nhận</div>
           <div v-if="feedingReport.amountsByUnit.length" class="report-summary">
             <article v-for="item in feedingReport.amountsByUnit" :key="item.unit" class="report-stat">
               <span>Tổng lượng thực tế · {{ item.unit }}</span><strong>{{ formatReportAmount(item.actualAmount) }} {{ item.unit }}</strong>
@@ -151,7 +179,7 @@ onMounted(loadDashboard)
 
           </div>
           <div v-if="feedingReport.recent.length" class="report-block">
-            <h3>12 nhật ký gần đây nhất trong khoảng đã chọn</h3>
+            <h3>12 nhật ký gần đây nhất {{ reportPeriod?.weekly ? 'trong tuần' : 'trong khoảng đã chọn' }}</h3>
             <LocalPages :items="feedingReport.recent || []" v-slot="{ rows: pageRows }">
 <v-table class="mobile-records app-data-table" density="comfortable"><thead><tr><th>Thời gian</th><th>Ao/bể</th><th>Thức ăn</th><th>Lượng ghi nhận</th><th>Sàng ăn</th></tr></thead>
               <tbody><tr v-for="row in pageRows" :key="row.id"><td data-label="Thời gian">{{ formatReportTime(row.feedingTime) }}</td><td data-label="Ao/bể">{{ row.tankCode }} · {{ row.tankName }}</td><td data-label="Thức ăn">{{ row.feedName }}</td><td data-label="Lượng ghi nhận">{{ formatReportAmount(row.amount) }} {{ row.unit }}</td><td data-label="Sàng ăn">{{ ({ consumed: 'Đã ăn hết', leftover: 'Còn thức ăn', not_checked: 'Chưa kiểm tra' })[row.feedCheckStatus] || '—' }}</td></tr></tbody>
@@ -159,6 +187,9 @@ onMounted(loadDashboard)
 </LocalPages>
           </div>
         </template>
+        <p v-else class="report-empty">Chọn khoảng ngày rồi bấm Cập nhật để xem báo cáo.</p>
+        </div>
+        </div>
       </v-card>
 <div v-if="!canViewFeedingReport" class="notice">Vai trò hiện tại không có quyền xem báo cáo cho ăn.</div>
 </template>

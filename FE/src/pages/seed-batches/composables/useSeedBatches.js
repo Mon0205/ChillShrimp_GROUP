@@ -3,7 +3,7 @@ import { useBatchInspection } from './useBatchInspection.js'
 import { useBatchForm } from './useBatchForm.js'
 import { computed, onMounted, ref, watch } from 'vue'
 
-import { selectFarm, useFarmContext } from '../../../composables/farm-context.js'
+import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 
@@ -114,11 +114,8 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   }
 
   async function loadFarms() {
-    const result = await api('/farms')
-    farms.value = result.data
-    farmContext.farms = result.data
-    farmContext.ready = true
-    if (!farms.value.some((farm) => farm.id === farmId.value)) selectFarm(farms.value[0]?.id || '')
+    await loadFarmContext()
+    farms.value = farmContext.farms
   }
 
   let batchRequest = 0
@@ -226,13 +223,10 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   const { inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, uploadCapturedImage, captureInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection } = useBatchInspection({ error, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, form, emptyInspectionForm, inspectionUrl, formatInspectionValue })
   const { openCreate, openEdit, saveBatch } = useBatchForm({ saving, error, formDialog, formRef, editingBatch, form, emptyForm, canManage, isTechnician, dateOrderError, batchUrl, loadBatches, loadFormOptions, cleanOptional })
 
-  watch(farmId, async () => {
-    page.value = 1
-    await Promise.all([loadBatches(), loadFormOptions()])
-  })
-  watch([search, statusFilter], () => { page.value = 1; loadBatches() })
-  watch(page, loadBatches)
-  watch(pageSize, () => { if (page.value === 1) loadBatches(); else page.value = 1 })
+  watch(farmId, loadFormOptions)
+  const filters = [farmId, search, statusFilter, pageSize]
+  watch(filters, () => { page.value = 1 }, { flush: 'sync' })
+  watch([...filters, page], loadBatches)
   onMounted(loadPage)
 
   return { farms, batches, suppliers, tanks, loading, listLoading, saving, statusSaving, error, search, statusFilter, page, pageSize, pagination, formDialog, detailDialog, statusDialog, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, formRef, editingBatch, selectedBatch, form, nextStatus, farmId, selectedFarm, role, canView, canManage, isTechnician, pageCount, statusOptions, speciesOptions, statusNames, speciesNames, requiredRule, batchCodeRules, quantityRules, lengthRule, dateOrderError, transitions, formatDate, formatTimestamp, formatQuantity, aiInspectionStatusNames, aiInspectionStatusClasses, formatInspectionValue, inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, uploadCapturedImage, captureInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection, loadPage, openCreate, openEdit, saveBatch, openDetails, openDetailsById, openStatus, saveStatus, ref }

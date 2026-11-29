@@ -1,10 +1,11 @@
 <script setup>
+import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
 import { formatDate } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import Pagination from '../../components/pagination/index.vue'
 import AppShell from '../../components/shell/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { selectFarm, useFarmContext } from '../../composables/farm-context.js'
+import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
 
@@ -50,11 +51,8 @@ const phoneRules = [
 const textRules = (label) => [(value) => String(value ?? '').length <= 4000 || `${label} không được vượt quá 4.000 ký tự.`]
 
 async function loadFarms() {
-  const result = await api('/farms')
-  farms.value = result.data
-  farmContext.farms = result.data
-  farmContext.ready = true
-  if (!farms.value.some((farm) => farm.id === farmId.value)) selectFarm(farms.value[0]?.id || '')
+  await loadFarmContext()
+  farms.value = farmContext.farms
 }
 
 function supplierUrl(supplierId = '') {
@@ -62,10 +60,12 @@ function supplierUrl(supplierId = '') {
   return supplierId ? `${base}/${encodeURIComponent(supplierId)}` : base
 }
 
+let supplierListRequest = 0
 async function loadSuppliers() {
+  const request = ++supplierListRequest
   suppliers.value = []
   pagination.value = { total: 0, pageCount: 0 }
-  if (!farmId.value || !canView.value) return
+  if (!farmId.value || !canView.value) { listLoading.value = false; return }
   listLoading.value = true
   error.value = ''
   try {
@@ -73,12 +73,13 @@ async function loadSuppliers() {
     const searchTerm = String(query.value || '').trim()
     if (searchTerm) params.set('q', searchTerm)
     const result = await api(`${supplierUrl()}?${params}`)
+    if (request !== supplierListRequest) return
     suppliers.value = result.data.items
     pagination.value = result.data.pagination
   } catch (err) {
-    error.value = err.message
+    if (request === supplierListRequest) error.value = err.message
   } finally {
-    listLoading.value = false
+    if (request === supplierListRequest) listLoading.value = false
   }
 }
 
@@ -184,18 +185,11 @@ const batchStatus = {
   cancelled: 'Đã hủy',
 }
 
-watch(farmId, async () => {
-  page.value = 1
-  await loadSuppliers()
-})
-watch(query, () => {
-  page.value = 1
-  loadSuppliers()
-})
-watch(page, loadSuppliers)
+const filters = [farmId, query, limit]
+watch(filters, () => { page.value = 1 }, { flush: 'sync' })
+watch([...filters, page], loadSuppliers)
 watch(historyPage, loadHistory)
 onMounted(loadPage)
-watch(limit, () => { if (page.value === 1) loadSuppliers(); else page.value = 1 })
 watch(historySize, () => { if (historyPage.value === 1) loadHistory(); else historyPage.value = 1 })
 </script>
 
@@ -221,7 +215,7 @@ watch(historySize, () => { if (historyPage.value === 1) loadHistory(); else hist
     <template v-else>
       <v-card class="list-card" elevation="0">
         <div class="list-controls">
-          <v-text-field class="list-filter-search" aria-label="Tìm nhà cung cấp" placeholder="Tìm nhà cung cấp" id="supplier-search" v-model="query" prepend-inner-icon="mdi-magnify" clearable density="compact" variant="outlined" hide-details />
+          <SearchAutocomplete :key="farmId" class="list-filter-search" aria-label="Tìm nhà cung cấp" placeholder="Tìm nhà cung cấp" id="supplier-search" v-model="query" density="compact" variant="outlined" hide-details />
         </div>
         <v-progress-linear v-if="listLoading" class="list-progress" indeterminate color="primary" rounded />
         <div v-else-if="error" class="notice error-notice" role="alert"><span>{{ error }}</span><v-btn size="small" variant="text" color="error" @click="loadSuppliers">Thử lại</v-btn></div>
@@ -295,9 +289,7 @@ watch(historySize, () => { if (historyPage.value === 1) loadHistory(); else hist
 </template>
 
 <style scoped>
-*{box-sizing:border-box}h1,h2,p{margin-top:0}h1{margin-bottom:9px;color:#134e4a;font-size:2.2rem}h2{margin-bottom:7px;color:#134e4a;font-size:1.25rem}.eyebrow{display:block;margin-bottom:8px;color:#087f6e;font-size:10px;font-weight:800;letter-spacing:.12em}.page-header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:24px}.page-header p,.list-heading p{margin:0;color:#70817e;font-size:13px}.toolbar{display:grid;grid-template-columns:minmax(220px,.9fr) minmax(260px,1.6fr) auto;align-items:end;gap:14px;padding:16px 20px;margin-bottom:18px;border:1px solid #dce7e4;border-radius:12px;background:#fff}.toolbar label,.dialog-form label{display:block;margin-bottom:6px;color:#48625e;font-size:11px;font-weight:700}.result-count{display:grid;min-width:100px;padding:0 8px 5px;text-align:right}.result-count strong{color:#087f6e;font-size:18px}.result-count span{color:#70817e;font-size:10px}.list-card{padding:24px;border:1px solid #dce7e4!important;border-radius:12px!important}.list-heading{display:flex;justify-content:space-between;gap:18px;padding-bottom:18px;border-bottom:1px solid #e5ecea}.count-badge{min-width:34px;height:30px;display:grid;place-items:center;border-radius:8px;color:#087f6e;background:#e7f4f1;font-size:11px;font-weight:800}.list-progress{margin-top:12px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}th{padding:13px 10px;color:#82908d;border-bottom:1px solid #e8eeec;font-size:9px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}td{padding:13px 10px;color:#687b77;border-bottom:1px solid #edf1f0;font-size:11px}tbody tr:last-child td{border-bottom:0}.supplier-identity{min-width:205px;display:flex;align-items:center;gap:10px}.supplier-identity>span{width:36px;height:36px;flex:0 0 auto;display:grid;place-items:center;border-radius:9px;color:#087f6e;background:#e7f4f1;font-size:12px;font-weight:800}.supplier-identity strong,.supplier-identity small{display:block;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.supplier-identity strong{color:#294c47;font-size:11px}.supplier-identity small{margin-top:3px;color:#83918e;font-size:9px}.address-cell{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.actions-heading{text-align:right}.row-actions{display:flex;justify-content:flex-end;gap:5px}.icon-btn{width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:8px;color:#087f6e;background:#e7f4f1;cursor:pointer}.icon-btn:hover{background:#d6eee8}.icon-btn svg{width:17px;height:17px}.pagination-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid #e8eeec;color:#70817e;font-size:10px}.empty-state,.empty-card{color:#70817e;text-align:center}.empty-state{min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center}.empty-state>div,.empty-icon{width:42px;height:42px;display:grid;place-items:center;margin-bottom:12px;border-radius:12px;color:#087f6e;background:#e7f4f1;font-weight:800}.empty-state strong,.empty-card h2{color:#365751;font-size:12px}.empty-state p,.empty-card p{margin:5px 0 14px;font-size:11px}.empty-card{padding:42px;border:1px solid #dce7e4!important;border-radius:12px!important;background:#fff!important}.empty-card .empty-icon{margin:0 auto 14px}.permission-empty,.notice{padding:18px;border:1px dashed #b9d6d0;border-radius:12px;color:#647975;background:#f8fcfb;font-size:12px}.notice{display:flex;align-items:center;justify-content:space-between;border-style:solid}.error-notice{border-color:#f2cbc8;color:#9b3e3e;background:#fff4f3}.dialog-card{padding:26px;border-radius:12px!important}.dialog-form{display:grid;gap:8px;margin-top:18px}.required-mark{color:#b42318}.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 20px;margin:18px 0 0}.detail-grid>div{padding:12px 0;border-bottom:1px solid #edf1f0}.detail-grid dt{margin-bottom:5px;color:#82908d;font-size:9px;font-weight:800;text-transform:uppercase}.detail-grid dd{margin:0;color:#294c47;font-size:12px;line-height:1.55;overflow-wrap:anywhere}.detail-wide{grid-column:1/-1}.history-table-wrap td{white-space:nowrap}.history-empty{min-height:190px}.history-actions{align-items:center}.history-actions .v-pagination{margin-right:auto}.batch-status{display:inline-block;padding:4px 7px;border-radius:6px;color:#087f6e;background:#e7f4f1;font-size:9px;font-weight:700}.batch-status--ready_for_sale{color:#9a6519;background:#fff1d9}.batch-status--sold{color:#1e6d9b;background:#e7f2fb}.batch-status--failed,.batch-status--cancelled{color:#a33c3c;background:#ffebea}
-@media(max-width:760px){.page-header{align-items:stretch;flex-direction:column}.toolbar{grid-template-columns:1fr 1fr}.result-count{text-align:left}.list-card{padding:18px}.pagination-row{align-items:flex-start;flex-direction:column}.detail-grid{grid-template-columns:1fr}.detail-wide{grid-column:auto}}
-@media(max-width:480px){.toolbar,.field-grid{grid-template-columns:1fr}.dialog-card{padding:20px}.history-actions{align-items:flex-end;flex-direction:column}.history-actions .v-pagination{margin:0 auto 0 0}}
+
 
 *{box-sizing:border-box}h1,h2,p{margin-top:0}h1{margin-bottom:9px;color:#134e4a;font-size:2.2rem}h2{margin-bottom:7px;color:#134e4a;font-size:1.25rem}.eyebrow{display:block;margin-bottom:8px;color:#087f6e;font-size:10px;font-weight:800;letter-spacing:.12em}.page-header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:24px}.page-header p,.list-heading p{margin:0;color:#70817e;font-size:13px}.toolbar{display:grid;grid-template-columns:minmax(220px,.9fr) minmax(260px,1.6fr) auto;align-items:end;gap:14px;padding:16px 20px;margin-bottom:18px;border:1px solid #dce7e4;border-radius:12px;background:#fff}.toolbar label,.dialog-form label{display:block;margin-bottom:6px;color:#48625e;font-size:11px;font-weight:700}.result-count{display:grid;min-width:100px;padding:0 8px 5px;text-align:right}.result-count strong{color:#087f6e;font-size:18px}.result-count span{color:#70817e;font-size:10px}.list-card{padding:24px;border:1px solid #dce7e4!important;border-radius:12px!important}.list-heading{display:flex;justify-content:space-between;gap:18px;padding-bottom:18px;border-bottom:1px solid #e5ecea}.count-badge{min-width:34px;height:30px;display:grid;place-items:center;border-radius:8px;color:#087f6e;background:#e7f4f1;font-size:11px;font-weight:800}.list-progress{margin-top:12px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}th{padding:13px 10px;color:#82908d;border-bottom:1px solid #e8eeec;font-size:9px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}td{padding:13px 10px;color:#687b77;border-bottom:1px solid #edf1f0;font-size:11px}tbody tr:last-child td{border-bottom:0}.supplier-identity{min-width:205px;display:flex;align-items:center;gap:10px}.supplier-identity>span{width:36px;height:36px;flex:0 0 auto;display:grid;place-items:center;border-radius:9px;color:#087f6e;background:#e7f4f1;font-size:12px;font-weight:800}.supplier-identity strong,.supplier-identity small{display:block;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.supplier-identity strong{color:#294c47;font-size:11px}.supplier-identity small{margin-top:3px;color:#83918e;font-size:9px}.address-cell{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.actions-heading{text-align:right}.row-actions{display:flex;justify-content:flex-end;gap:5px}.icon-btn{width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:8px;color:#087f6e;background:#e7f4f1;cursor:pointer}.icon-btn:hover{background:#d6eee8}.icon-btn svg{width:17px;height:17px}.pagination-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid #e8eeec;color:#70817e;font-size:10px}.empty-state,.empty-card{color:#70817e;text-align:center}.empty-state{min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center}.empty-state>div,.empty-icon{width:42px;height:42px;display:grid;place-items:center;margin-bottom:12px;border-radius:12px;color:#087f6e;background:#e7f4f1;font-weight:800}.empty-state strong,.empty-card h2{color:#365751;font-size:12px}.empty-state p,.empty-card p{margin:5px 0 14px;font-size:11px}.empty-card{padding:42px;border:1px solid #dce7e4!important;border-radius:12px!important;background:#fff!important}.empty-card .empty-icon{margin:0 auto 14px}.permission-empty,.notice{padding:18px;border:1px dashed #b9d6d0;border-radius:12px;color:#647975;background:#f8fcfb;font-size:12px}.notice{display:flex;align-items:center;justify-content:space-between;border-style:solid}.error-notice{border-color:#f2cbc8;color:#9b3e3e;background:#fff4f3}.dialog-card{padding:26px;border-radius:12px!important}.dialog-form{display:grid;gap:8px;margin-top:18px}.required-mark{color:#b42318}.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 20px;margin:18px 0 0}.detail-grid>div{padding:12px 0;border-bottom:1px solid #edf1f0}.detail-grid dt{margin-bottom:5px;color:#82908d;font-size:9px;font-weight:800;text-transform:uppercase}.detail-grid dd{margin:0;color:#294c47;font-size:12px;line-height:1.55;overflow-wrap:anywhere}.detail-wide{grid-column:1/-1}.history-table-wrap td{white-space:nowrap}.history-empty{min-height:190px}.history-actions{align-items:center}.history-actions .v-pagination{margin-right:auto}.batch-status{display:inline-block;padding:4px 7px;border-radius:6px;color:#087f6e;background:#e7f4f1;font-size:9px;font-weight:700}.batch-status--ready_for_sale{color:#9a6519;background:#fff1d9}.batch-status--sold{color:#1e6d9b;background:#e7f2fb}.batch-status--failed,.batch-status--cancelled{color:#a33c3c;background:#ffebea}
 @media(max-width:760px){.page-header{align-items:stretch;flex-direction:column}.toolbar{grid-template-columns:1fr 1fr}.result-count{text-align:left}.list-card{padding:18px}.pagination-row{align-items:flex-start;flex-direction:column}.detail-grid{grid-template-columns:1fr}.detail-wide{grid-column:auto}}

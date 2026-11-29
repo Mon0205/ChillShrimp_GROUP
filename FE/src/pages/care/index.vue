@@ -104,9 +104,7 @@ h1 { margin: 0; font-size: 27px; letter-spacing: -.6px; }
 .care-content :deep(.care-list-card) { padding: 20px; border: 1px solid #dce7e8; border-radius: 12px; background: #fff; box-shadow: 0 3px 14px #173f3a04; }
 .care-content :deep(.filter-row) { display: flex; flex-wrap: wrap; gap: 12px; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid #edf2f3; }
 .care-content :deep(.filter-row > .v-input) { flex: 0 1 220px; min-width: 0; max-width: 100%; }
-.care-content :deep(.filter-row .date-range) { flex-basis: 300px; }
 .care-content :deep(.table-wrap), .care-content :deep(.log-table-wrap) { min-width: 0; max-width: 100%; border-color: #e2ebed; }
-.care-content :deep(.app-data-table th) { background: #f6fafb; color: #617d86; font-size: 11px; letter-spacing: .25px; }
 .care-content :deep(.app-data-table td) { overflow-wrap: anywhere; font-size: 13px; }
 @media (max-width: 760px) {
   h1 { font-size: 23px; }
