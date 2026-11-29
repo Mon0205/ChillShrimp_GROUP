@@ -1,6 +1,6 @@
 <script setup>
 import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import AppShell from '../../components/shell/index.vue'
 import Form from './components/BatchForm.vue'
@@ -10,7 +10,9 @@ import { useSeedBatches } from './composables/useSeedBatches.js'
 
 const model = useSeedBatches({ groupByStage: true })
 const { farms, batches, loading, listLoading, error, search, statusFilter, farmId, selectedFarm, role, canView, canManage, isTechnician, statusOptions, statusNames, speciesNames, transitions, formatDate, formatQuantity, openInspectionUpload, loadPage, openCreate, openEdit, openDetails, openStatus, statusSaving, statusDialog, selectedBatch, nextStatus, saveStatus, } = model
-const stageGroups = computed(() => {
+const stageFilter = ref(null)
+watch(farmId, () => { stageFilter.value = null })
+const allStageGroups = computed(() => {
   const groups = new Map()
   for (const batch of batches.value) {
     const stage = String(batch.developmentStage ?? '').trim()
@@ -25,6 +27,16 @@ const stageGroups = computed(() => {
   }
   return [...groups.values()]
 })
+const stageOptions = computed(() => {
+  const stages = new Set(allStageGroups.value.map(group => group.key))
+  if (stageFilter.value !== null) stages.add(stageFilter.value)
+  return [...stages].map(value => ({ title: value || 'Chưa ghi giai đoạn', value }))
+})
+const stageGroups = computed(() => stageFilter.value === null
+  ? allStageGroups.value
+  : allStageGroups.value.filter(group => group.key === stageFilter.value))
+const visibleBatchCount = computed(() => stageGroups.value.reduce((total, group) => total + group.batches.length, 0))
+const hasFilters = computed(() => Boolean(search.value || statusFilter.value || stageFilter.value !== null))
 const canEdit = batch => (canManage.value || isTechnician.value) && !['sold', 'cancelled', 'failed'].includes(batch.status)
 </script>
 
@@ -47,12 +59,13 @@ const canEdit = batch => (canManage.value || isTechnician.value) && !['sold', 'c
       <v-card class="list-card production-board" elevation="0">
         <div class="list-controls">
           <SearchAutocomplete :key="farmId" class="list-filter-search" aria-label="Tìm lô giống" placeholder="Tìm lô giống" v-model="search" density="compact" variant="outlined" hide-details />
+          <v-select v-model="stageFilter" :items="stageOptions" aria-label="Giai đoạn phát triển" placeholder="Giai đoạn phát triển" clearable density="compact" variant="outlined" hide-details />
           <v-select aria-label="Trạng thái" placeholder="Trạng thái" v-model="statusFilter" :items="[{ title: 'Tất cả trạng thái', value: '' }, ...statusOptions]" density="compact" variant="outlined" hide-details />
         </div>
         <v-progress-linear v-if="listLoading" class="list-progress" indeterminate color="primary" rounded />
-        <div v-else-if="!batches.length" class="empty-state"><div>{{ search || statusFilter ? '⌕' : '0' }}</div><strong>{{ search || statusFilter ? 'Không tìm thấy lô phù hợp' : 'Chưa có lô giống' }}</strong><p>{{ canManage ? 'Tiếp nhận lô mới vào một ao/bể đang trống.' : 'Lô giống sẽ xuất hiện tại đây khi được tiếp nhận.' }}</p><v-btn v-if="canManage && !search && !statusFilter" color="primary" variant="outlined" size="small" @click="openCreate">Tiếp nhận lô</v-btn></div>
+        <div v-else-if="!visibleBatchCount" class="empty-state"><div>{{ hasFilters ? '⌕' : '0' }}</div><strong>{{ hasFilters ? 'Không tìm thấy lô phù hợp' : 'Chưa có lô giống' }}</strong><p>{{ hasFilters ? 'Thử thay đổi bộ lọc để xem các lô khác.' : canManage ? 'Tiếp nhận lô mới vào một ao/bể đang trống.' : 'Lô giống sẽ xuất hiện tại đây khi được tiếp nhận.' }}</p><v-btn v-if="canManage && !hasFilters" color="primary" variant="outlined" size="small" @click="openCreate">Tiếp nhận lô</v-btn></div>
         <div v-else>
-          <p class="board-caption">{{ batches.length }} lô phù hợp</p>
+          <p class="board-caption">{{ visibleBatchCount }} lô phù hợp</p>
           <div class="batch-groups">
             <details v-for="group in stageGroups" :key="group.key" class="batch-group" open>
               <summary>
