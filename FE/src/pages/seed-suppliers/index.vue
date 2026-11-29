@@ -1,4 +1,5 @@
 <script setup>
+import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
 import Pagination from '../../components/pagination/index.vue'
 import AppShell from '../../components/shell/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -57,10 +58,12 @@ function supplierUrl(supplierId = '') {
   return supplierId ? `${base}/${encodeURIComponent(supplierId)}` : base
 }
 
+let supplierListRequest = 0
 async function loadSuppliers() {
+  const request = ++supplierListRequest
   suppliers.value = []
   pagination.value = { total: 0, pageCount: 0 }
-  if (!farmId.value || !canView.value) return
+  if (!farmId.value || !canView.value) { listLoading.value = false; return }
   listLoading.value = true
   error.value = ''
   try {
@@ -68,12 +71,13 @@ async function loadSuppliers() {
     const searchTerm = String(query.value || '').trim()
     if (searchTerm) params.set('q', searchTerm)
     const result = await api(`${supplierUrl()}?${params}`)
+    if (request !== supplierListRequest) return
     suppliers.value = result.data.items
     pagination.value = result.data.pagination
   } catch (err) {
-    error.value = err.message
+    if (request === supplierListRequest) error.value = err.message
   } finally {
-    listLoading.value = false
+    if (request === supplierListRequest) listLoading.value = false
   }
 }
 
@@ -186,18 +190,11 @@ const batchStatus = {
   cancelled: 'Đã hủy',
 }
 
-watch(farmId, async () => {
-  page.value = 1
-  await loadSuppliers()
-})
-watch(query, () => {
-  page.value = 1
-  loadSuppliers()
-})
-watch(page, loadSuppliers)
+const filters = [farmId, query, limit]
+watch(filters, () => { page.value = 1 }, { flush: 'sync' })
+watch([...filters, page], loadSuppliers)
 watch(historyPage, loadHistory)
 onMounted(loadPage)
-watch(limit, () => { if (page.value === 1) loadSuppliers(); else page.value = 1 })
 watch(historySize, () => { if (historyPage.value === 1) loadHistory(); else historyPage.value = 1 })
 </script>
 
@@ -223,7 +220,7 @@ watch(historySize, () => { if (historyPage.value === 1) loadHistory(); else hist
     <template v-else>
       <v-card class="list-card" elevation="0">
         <div class="list-controls">
-          <v-text-field class="list-filter-search" aria-label="Tìm nhà cung cấp" placeholder="Tìm nhà cung cấp" id="supplier-search" v-model="query" prepend-inner-icon="mdi-magnify" clearable density="compact" variant="outlined" hide-details />
+          <SearchAutocomplete :key="farmId" class="list-filter-search" aria-label="Tìm nhà cung cấp" placeholder="Tìm nhà cung cấp" id="supplier-search" v-model="query" density="compact" variant="outlined" hide-details />
         </div>
         <v-progress-linear v-if="listLoading" class="list-progress" indeterminate color="primary" rounded />
         <div v-else-if="error" class="notice error-notice" role="alert"><span>{{ error }}</span><v-btn size="small" variant="text" color="error" @click="loadSuppliers">Thử lại</v-btn></div>

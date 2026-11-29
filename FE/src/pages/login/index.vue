@@ -70,17 +70,15 @@ async function resetPassword(event) {
 <template>
   <main class="auth-page">
     <div class="landscape" aria-hidden="true"><img src="../../assets/login/hatchery-background.webp" alt="" width="1536" height="1024" fetchpriority="high" /></div>
-    <header class="auth-header"><a class="brand" href="/login" aria-label="ChillShrimp" translate="no"><span class="brand-symbol">CS</span><span class="brand-name">ChillShrimp</span></a></header>
+    <header class="auth-header"><a class="brand" href="/login" aria-label="ChillShrimp" translate="no"><span class="brand-symbol"><img src="../../assets/login/logo.svg" alt="" width="30" height="30" /></span><span class="brand-name">Chill<span>Shrimp</span></span></a></header>
     <div class="auth-layout">
       <section class="story-copy" aria-label="Giới thiệu ChillShrimp">
-        <span class="story-eyebrow">QUẢN LÝ TRẠI GIỐNG</span>
-        <h1>Kết nối vận hành.<br />Vững từng mùa nuôi.</h1>
-        <p>Trại giống, con giống và đội ngũ.<br />Một không gian làm việc.</p>
+        <h2>Quản lý trại giống từ ao ương đến ngày xuất bán</h2>
+        <p>Giống khỏe hôm nay, vững vụ ngày mai.</p>
       </section>
     <v-card class="auth-card" elevation="0">
-      <span class="card-brand" aria-hidden="true">CS</span>
-      <h2>Chào mừng trở lại</h2>
-      <p class="muted intro">Đăng nhập vào không gian của bạn.</p>
+      <h1>Đăng nhập</h1>
+      <p class="muted intro">Dùng email tài khoản để vào hệ thống.</p>
       <v-form class="auth-form" @submit.prevent="submit">
         <label class="auth-field-label" for="login-email">Email</label>
         <v-text-field id="login-email" :rules="[required('email'), emailRule]" v-model="email" type="email" autocomplete="email" prepend-inner-icon="mdi-email-outline" placeholder="Nhập email của bạn" density="comfortable" variant="outlined" hide-details="auto" required />
@@ -95,7 +93,7 @@ async function resetPassword(event) {
       <div class="invite-note"><v-icon icon="mdi-account-group-outline" size="20" aria-hidden="true" /><p><strong>Chưa có tài khoản?</strong> Liên hệ quản trị viên trại để nhận lời mời.</p></div>
     </v-card>
     </div>
-    <footer class="auth-footer"><span>© {{ new Date().getFullYear() }} ChillShrimp</span><span>Ảnh AI minh họa</span></footer>
+    <footer class="auth-footer">© {{ new Date().getFullYear() }} ChillShrimp</footer>
     <v-dialog v-model="forgotDialog" max-width="480" aria-labelledby="forgot-title">
       <v-card class="forgot-card" elevation="0">
         <div class="forgot-heading"><div><span>KHÔI PHỤC TÀI KHOẢN</span><h2 id="forgot-title">Quên mật khẩu</h2></div><v-btn variant="text" type="button" aria-label="Đóng" @click="forgotDialog = false" icon="mdi-close" /></div>
@@ -123,33 +121,95 @@ async function resetPassword(event) {
 </template>
 
 <style scoped>
-@font-face{font-family:ChillLoginManrope;src:url('../../assets/login/fonts/manrope-regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:ChillLoginManrope;src:url('../../assets/login/fonts/manrope-semibold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
-@font-face{font-family:ChillLoginManrope;src:url('../../assets/login/fonts/manrope-bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
-.auth-page{position:relative;isolation:isolate;min-height:100svh;display:flex;flex-direction:column;background:#123e35;color:#fff;font-family:ChillLoginManrope,'Segoe UI',sans-serif;box-sizing:border-box}
-.landscape{position:absolute;inset:0;z-index:-1;overflow:hidden;background:#123e35;pointer-events:none}
-.landscape img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}
-.landscape:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#0b352ded 0%,#0c382db8 37%,#123e3538 76%),linear-gradient(0deg,#0b30295c,transparent 55%)}
-.auth-header{display:flex;align-items:center;padding:35px 5vw}
-.brand{display:flex;align-items:center;gap:10px;width:max-content;color:#f5f8f0;text-decoration:none;font-size:25px;font-weight:700;letter-spacing:-.9px}
-.brand-symbol{display:grid;place-items:center;width:33px;height:36px;border-radius:10px 10px 10px 3px;background:#b9dcc5;color:#173f32;font-size:13px;font-weight:700;letter-spacing:-.7px;box-shadow:inset 0 1px #f6fff07a}
-.auth-layout{display:grid;grid-template-columns:minmax(0,1fr) 425px;align-items:center;gap:60px;max-width:1400px;width:100%;margin:auto;padding:30px 5vw 55px;box-sizing:border-box}
-.story-eyebrow{display:block;font-size:9px;letter-spacing:2px;color:#c4dfc8;margin-bottom:23px}
-.story-copy h1{font-size:clamp(34px,4vw,57px);line-height:1.25;font-weight:600;color:#f4f9ed;letter-spacing:-2px;margin:0;text-wrap:balance}
-.story-copy p{font-size:13px;line-height:1.9;color:#d0e3d0;margin:25px 0 0}
-.auth-card{width:100%;min-width:0;padding:35px;border:1px solid #ffffffc2!important;border-radius:17px!important;background:#fffffff7!important;color:#193d30;box-shadow:0 24px 80px #082a2b38!important;backdrop-filter:blur(14px)}
-.card-brand{display:grid;place-items:center;width:42px;height:44px;border:1px solid #d8e6cf;border-radius:11px;background:#eaf3e3;color:#40693f;font-size:14px;font-weight:700;margin-bottom:24px}
-.auth-card h2{font-size:25px;line-height:1.4;font-weight:700;letter-spacing:-.9px;margin:0}
-.muted{color:#61775c}.intro{font-size:11px;margin:8px 0 27px}
-.auth-form{display:grid;gap:8px}.auth-field-label{color:#3e5d42;font-size:11px;font-weight:600;margin-top:3px}
-.password-label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
-.auth-form>.v-btn[type="submit"]{height:46px;margin-top:9px;border-radius:8px;font-size:12px;justify-content:space-between;padding-inline:16px;box-shadow:0 3px 8px #087f6e1c}
-.auth-form :deep(.v-field){border-radius:7px;background:#fff}.auth-form :deep(.v-field__outline){color:#dbe5d3}.auth-form :deep(.v-field--focused .v-field__outline){color:#087f6e}.auth-form :deep(input){font-family:inherit;font-size:13px;min-width:0}.auth-form :deep(input::placeholder){color:#63765c;opacity:1}.auth-form :deep(.v-input__prepend),.auth-form :deep(.v-field__prepend-inner),.auth-form :deep(.v-field__append-inner){color:#64835b}.auth-form :deep(.v-input){font-family:inherit}
-.forgot-link,.resend-link{color:#087f6e;font-size:10px;font-weight:600}.auth-form .forgot-link{min-width:0;min-height:28px;height:auto;padding:0;letter-spacing:0}
-.invite-note{display:flex;gap:10px;border-top:1px solid #e0e8d9;margin-top:25px;padding-top:21px;color:#61775c;font-size:10px;line-height:1.7}.invite-note>.v-icon{display:none}.invite-note p{margin:0}.invite-note strong{display:block;color:#3c5e40;font-weight:600;margin-bottom:3px}
-.auth-footer{display:flex;justify-content:space-between;gap:20px;padding:15px 5vw 22px;color:#e0eadf;font-size:9px}
-.forgot-card{padding:28px;border-radius:16px!important;font-family:ChillLoginManrope,'Segoe UI',sans-serif}.forgot-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}.forgot-heading span{color:#087f6e;font-size:10px;font-weight:700;letter-spacing:.12em}.forgot-heading h2{margin:5px 0 0;color:#193d30;font-size:24px}.forgot-form{display:grid;gap:9px;margin-top:22px}.forgot-form>.v-btn{height:46px;margin-top:10px}.sent-to{padding:11px 13px;border-radius:8px;color:#45674f;background:#edf5e9;font-size:12px;overflow-wrap:anywhere}.forgot-form :deep(.v-input){font-family:inherit}.forgot-card>.muted,.forgot-form>p{font-size:12px}
-.auth-form :deep(input:-webkit-autofill){-webkit-text-fill-color:#193d30;-webkit-box-shadow:0 0 0 1000px #f4f8ed inset!important;box-shadow:0 0 0 1000px #f4f8ed inset!important}
-@media(max-width:1000px){.auth-layout{grid-template-columns:minmax(0,1fr) 385px;gap:35px}.auth-card{padding:29px}.story-copy h1{font-size:37px;letter-spacing:-1.4px}}
-@media(max-width:760px){.auth-header{padding:24px 22px}.brand{font-size:21px}.auth-layout{grid-template-columns:minmax(0,1fr);max-width:490px;padding:22px 20px 30px;gap:28px}.story-eyebrow{font-size:8px;margin-bottom:13px}.story-copy h1{font-size:32px;letter-spacing:-1px}.story-copy p{display:none}.auth-card{padding:27px;border-radius:13px!important}.card-brand{display:none}.auth-card h2{font-size:24px}.auth-form :deep(input){font-size:16px}.intro{margin-bottom:23px}.landscape:after{background:linear-gradient(180deg,#0b352de0,#0d3c2cb0)}.auth-footer{padding:16px 22px}.forgot-card{padding:22px}}
+.auth-page {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  position: relative;
+  isolation: isolate;
+  background: #143e36;
+  color: #153d38;
+  font-family: var(--workspace-font);
+}
+.landscape { position: absolute; inset: 0; z-index: -1; background: #143e36; }
+.landscape img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 42% center; }
+.landscape::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #092e2459, #092e2433 52%, #092e2466), linear-gradient(0deg, #092e24df, transparent 65%);
+}
+.auth-header { grid-column: 1 / -1; grid-row: 1; padding: 34px clamp(24px, 5vw, 76px) 0; }
+.brand { display: inline-flex; align-items: center; gap: 11px; color: #fff; text-decoration: none; }
+.brand-symbol {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: #0b6258;
+}
+.brand-name { font-size: 24px; font-weight: 780; letter-spacing: -.05em; }
+.brand-name > span { color: #abebd6; }
+.auth-layout { display: contents; }
+.story-copy {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: end;
+  padding: clamp(28px, 5vw, 76px);
+  color: #fff;
+}
+.story-copy h2 { margin: 0; font-size: clamp(32px, 4vw, 57px); line-height: 1.14; letter-spacing: -.04em; text-wrap: balance; }
+.story-copy p { margin: 12px 0 0; color: #ecf8f2; font-size: clamp(15px, 1.3vw, 19px); }
+.auth-card {
+  grid-column: 2;
+  grid-row: 2;
+  place-self: center;
+  width: min(100% - 48px, 440px);
+  margin-block: 28px;
+  padding: 34px;
+  border: 1px solid #dce9e3 !important;
+  border-radius: 22px !important;
+  background: #fff !important;
+  box-shadow: 0 22px 64px #0b28276b !important;
+}
+.auth-card h1 { margin: 0; color: #174b43; font-size: clamp(29px, 3vw, 38px); font-weight: 760; line-height: 1.2; letter-spacing: -.045em; }
+.muted { color: #4d6b63; }
+.intro { font-size: 14px; margin: 9px 0 25px; }
+.auth-form { display: grid; gap: 8px; }
+.auth-field-label { color: #2b5249; font-size: 13px; font-weight: 700; }
+.password-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.auth-form :deep(.v-field) { border-radius: 11px; background: #f9fcfa; }
+.auth-form :deep(.v-field__outline) { color: #c5dbd1; }
+.auth-form :deep(.v-field--focused .v-field__outline) { color: #087f6e; }
+.auth-form :deep(input) { font-family: inherit; font-size: 15px; min-width: 0; }
+.auth-form :deep(input::placeholder) { color: #576f67; opacity: 1; }
+.auth-form :deep(.v-field__prepend-inner) { color: #3a7468; }
+.auth-form > .v-btn[type="submit"] { min-height: 49px; margin-top: 12px; border-radius: 11px; font-size: 14px; font-weight: 700; }
+.forgot-link,.resend-link { color: #087565; font-size: 12px; font-weight: 700; }
+.auth-form .forgot-link { min-width: 0; padding-inline: 4px; }
+.invite-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 23px; padding-top: 17px; border-top: 1px solid #e4eee8; color: #4d6b63; font-size: 12px; line-height: 1.55; }
+.invite-note p { margin: 0; }
+.invite-note strong { color: #174b43; }
+.auth-footer { grid-column: 1 / -1; grid-row: 3; display:flex; justify-content:space-between; gap: 12px; padding: 0 clamp(24px, 5vw, 76px) 24px; color: #e8f8f0; font-size: 11px; }
+.forgot-card { padding: 28px; border-radius: 16px !important; font-family: var(--workspace-font); }
+.forgot-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+.forgot-heading span { color:#087f6e; font-size:10px; font-weight:700; letter-spacing:.1em; }
+.forgot-heading h2 { margin:5px 0 0; color:#174b43; font-size:24px; }
+.forgot-form { display:grid; gap:9px; margin-top:22px; }
+.forgot-form > .v-btn { min-height:46px; margin-top:10px; }
+.sent-to { padding:11px 13px; border-radius:8px; color:#365e51; background:#edf6f1; font-size:13px; overflow-wrap:anywhere; }
+.forgot-card > .muted,.forgot-form > p { font-size:13px; }
+@media (max-width: 760px) {
+  .auth-page { grid-template-columns: minmax(0, 1fr); }
+  .story-copy { display: none; }
+  .landscape::after { background: #092e2477; }
+  .auth-header,.auth-card,.auth-footer { grid-column: 1; }
+  .auth-header { padding: 24px 18px 0; }
+  .auth-card { width: min(100% - 36px, 440px); padding: 23px; }
+  .auth-form :deep(input) { font-size: 16px; }
+  .auth-footer { padding: 0 18px 20px; }
+  .forgot-card { padding: 22px; }
+}
 </style>

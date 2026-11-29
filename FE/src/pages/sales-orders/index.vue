@@ -1,4 +1,5 @@
 <script setup>
+import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import SectionTabs from '../../components/section-tabs/index.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -19,7 +20,9 @@ const rows = ref([]), total = ref(0), page = ref(1), pageSize = ref(10), search 
 const loading = ref(false), saving = ref(false), error = ref(''), actionError = ref('')
 const detail = ref(null), detailLoading = ref(false), detailOpen = ref(false), editor = ref(false), customerEditor = ref(false)
 const form = ref({}), customerForm = ref({}), deliveryRows = ref({}), payment = ref({ amount: '', method: 'cash' }), deliveryNotes = ref(''), paymentNotes = ref(''), reason = ref('')
-const customerOptions = ref([]), batchOptions = ref([]), customerSearch = ref(''), batchSearch = ref(''), optionError = ref(''), optionsLoading = ref(false)
+const customerOptions = ref([]), batchOptions = ref([]), customerSearch = ref(''), batchSearch = ref(''), optionError = ref('')
+const customerOptionsLoading = ref(false), batchOptionsLoading = ref(false)
+const optionsLoading = computed(() => editorStep.value === 1 ? customerOptionsLoading.value : batchOptionsLoading.value)
 const knownBatches = ref([]), knownCustomers = ref([])
 const selectedBatchOptions = computed(() => [...batchOptions.value, ...knownBatches.value.filter(b => form.value.items?.some(i => i.batchId === b.id) && !batchOptions.value.some(i => i.id === b.id))])
 const selectedCustomerOptions = computed(() => [...customerOptions.value, ...knownCustomers.value.filter(c => c.id === form.value.customerId && !customerOptions.value.some(i => i.id === c.id))])
@@ -52,7 +55,8 @@ const payNames = { unpaid: 'Chưa thu', partial: 'Thu một phần', paid: 'Đã
 const canDeliver = computed(() => canView.value && ['confirmed', 'partially_delivered'].includes(detail.value?.status))
 const canPay = computed(() => wholeFarm.value && ['confirmed', 'partially_delivered', 'delivered'].includes(detail.value?.status) && detail.value?.paymentStatus !== 'paid')
 const canCancel = computed(() => detail.value && (detail.value.status === 'draft' || wholeFarm.value && detail.value.status === 'confirmed') && !(detail.value.deliveries?.length) && !(detail.value.payments?.length))
-let listController, detailController, actionController, optionsController
+let listController, detailController, actionController
+const optionControllers = {}
 let attempts = {}
 let actionStatus = 0
 const root = () => `/farms/${encodeURIComponent(context.farmId)}`
@@ -62,8 +66,9 @@ const date = value => value ? new Date(value).toLocaleString('vi-VN') : '—'
 const positive = value => /^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= 2147483647
 const decimal = value => /^\d{1,16}(\.\d{1,2})?$/.test(String(value))
 async function loadList() {
- listController?.abort(); const current = listController = new AbortController()
- if (!context.farmId || !canView.value) return
+ listController?.abort()
+ if (!['/sales-orders', '/customers'].includes(route.path) || !context.farmId || !canView.value) return
+ const current = listController = new AbortController()
  loading.value = true; error.value = ''
  const query = new URLSearchParams({ q: search.value || '', page: String(page.value), limit: String(pageSize.value) })
  if (!customersMode.value && status.value) query.set('status', status.value)
@@ -77,22 +82,20 @@ async function loadList() {
  } catch (err) { if (!current.signal.aborted) { error.value = err.message; rows.value = []; total.value = 0 } }
  finally { if (!current.signal.aborted) loading.value = false }
 }
-async function loadOptions() {
- optionsController?.abort(); const current = optionsController = new AbortController()
- if (!canView.value || !editor.value) return
- optionsLoading.value = true; optionError.value = ''
+async function loadOptions(resource, query, page, items, known, total, loadingOptions) {
+ optionControllers[resource]?.abort()
+ if (!canView.value || !editor.value) { loadingOptions.value = false; return }
+ const current = optionControllers[resource] = new AbortController()
+ loadingOptions.value = true; optionError.value = ''
  try {
-  const [customers, batches] = await Promise.all([
-   api(`${root()}/customers?${new URLSearchParams({ q: customerSearch.value, page: String(customerPage.value), limit: '25' })}`, { signal: current.signal }),
-   api(`${root()}/sales-orders/batches?${new URLSearchParams({ q: batchSearch.value, page: String(batchPage.value), limit: '25' })}`, { signal: current.signal }),
-  ])
+  const params = new URLSearchParams({ q: query, page: String(page), limit: '25' })
+  const result = await api(`${root()}/${resource}?${params}`, { signal: current.signal })
   if (current.signal.aborted) return
-  knownCustomers.value = [...new Map([...knownCustomers.value, ...customers.data.items].map(i => [i.id, i])).values()]
-  knownBatches.value = [...new Map([...knownBatches.value, ...batches.data.items].map(i => [i.id, i])).values()]
-  customerOptions.value = customers.data.items; customerTotal.value = customers.data.pagination.total
-  batchOptions.value = batches.data.items; batchTotal.value = batches.data.pagination.total
+  items.value = result.data.items
+  total.value = result.data.pagination.total
+  known.value = [...new Map([...known.value, ...items.value].map(item => [item.id, item])).values()]
  } catch (err) { if (!current.signal.aborted) optionError.value = err.message }
- finally { if (!current.signal.aborted) optionsLoading.value = false }
+ finally { if (!current.signal.aborted) loadingOptions.value = false }
 }
 async function openDetail(id) {
  detailController?.abort(); const current = detailController = new AbortController()
@@ -104,7 +107,7 @@ async function openDetail(id) {
 }
 function openCreate() {
  editorStep.value = 1; actionError.value = ''; customerSearch.value = ''; batchSearch.value = ''; batchPage.value = 1; customerPage.value = 1
- form.value = { customerId: '', expectedDeliveryDate: '', notes: '', items: [{ batchId: '', quantity: '', unitPrice: '' }] }; editor.value = true; loadOptions()
+ form.value = { customerId: '', expectedDeliveryDate: '', notes: '', items: [{ batchId: '', quantity: '', unitPrice: '' }] }; editor.value = true
 }
 function editDraft() {
  if (!canView.value || detail.value?.status !== 'draft') return
@@ -179,20 +182,28 @@ async function transact(kind) {
  if (result) { detail.value = result; delete attempts[attemptKey]; deliveryRows.value = {}; payment.value.amount = ''; if (kind === 'deliveries') deliveryNotes.value = ''; else paymentNotes.value = '' }
 }
 function clearScope() {
- listController?.abort(); detailController?.abort(); actionController?.abort(); optionsController?.abort()
+ listController?.abort(); detailController?.abort(); actionController?.abort()
+ Object.values(optionControllers).forEach(controller => controller.abort())
  rows.value = []; total.value = 0; detail.value = null; detailOpen.value = false; editor.value = false; customerEditor.value = false
  customerOptions.value = []; batchOptions.value = []; knownBatches.value = []; knownCustomers.value = []; form.value = {}; customerForm.value = {}; deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; attempts = {}
- editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; optionsLoading.value = false; error.value = ''; actionError.value = ''; optionError.value = ''; search.value = ''; status.value = ''; page.value = 1
- loadList()
+ editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; customerOptionsLoading.value = false; batchOptionsLoading.value = false; error.value = ''; actionError.value = ''; optionError.value = ''; search.value = ''; status.value = ''; page.value = 1
 }
-watch([() => context.farmId, () => role.value, () => context.farms.find(f => f.id === context.farmId)?.area?.id, () => auth.user?.id, () => route.path], clearScope, { flush: 'sync' })
-watch([page, search, status], loadList)
-watch(pageSize, () => { if (page.value === 1) loadList(); else page.value = 1 })
-watch([search, status], () => { page.value = 1 })
-watch([customerSearch, batchSearch], () => { customerPage.value = 1; batchPage.value = 1; loadOptions() })
-watch([customerPage, batchPage], loadOptions)
-onBeforeUnmount(() => { listController?.abort(); detailController?.abort(); actionController?.abort(); optionsController?.abort() })
-loadList()
+const listScope = [() => context.farmId, () => role.value, () => context.farms.find(f => f.id === context.farmId)?.area?.id, () => auth.user?.id, () => route.path]
+watch(listScope, clearScope, { flush: 'sync' })
+watch([search, status, pageSize], () => { page.value = 1 }, { flush: 'sync' })
+watch([...listScope, page, pageSize, search, status], loadList, { immediate: true })
+watch(customerSearch, () => { customerPage.value = 1 }, { flush: 'sync' })
+watch(batchSearch, () => { batchPage.value = 1 }, { flush: 'sync' })
+watch([editor, customerSearch, customerPage], () => {
+ loadOptions('customers', customerSearch.value, customerPage.value, customerOptions, knownCustomers, customerTotal, customerOptionsLoading)
+})
+watch([editor, batchSearch, batchPage], () => {
+ loadOptions('sales-orders/batches', batchSearch.value, batchPage.value, batchOptions, knownBatches, batchTotal, batchOptionsLoading)
+})
+onBeforeUnmount(() => {
+ listController?.abort(); detailController?.abort(); actionController?.abort()
+ Object.values(optionControllers).forEach(controller => controller.abort())
+})
 </script>
 
 <template>
@@ -208,7 +219,7 @@ loadList()
     <div class="panel-heading"><h2>{{ customersMode ? 'Danh bạ khách hàng' : 'Đơn bán giống' }} <span class="count">{{ total }}</span></h2><v-btn icon="mdi-refresh" variant="text" size="small" :aria-label="customersMode ? 'Làm mới khách hàng' : 'Làm mới đơn bán giống'" :loading="loading" @click="loadList" /></div>
     <v-tabs v-if="!customersMode" v-model="status" color="primary" class="status-tabs" aria-label="Trạng thái đơn bán giống" show-arrows><v-tab value="">Tất cả</v-tab><v-tab v-for="(title,value) in names" :key="value" :value="value">{{ title }}</v-tab></v-tabs>
     <div class="list-controls">
-      <v-text-field class="list-filter-search" v-model="search" :aria-label="customersMode ? 'Tìm tên hoặc số điện thoại khách hàng' : 'Tìm mã đơn, khách hàng hoặc số điện thoại'" :placeholder="customersMode ? 'Tìm tên hoặc số điện thoại khách hàng' : 'Tìm mã đơn, khách hàng hoặc số điện thoại'" prepend-inner-icon="mdi-magnify" clearable hide-details density="compact" variant="outlined" />
+      <SearchAutocomplete :key="route.path + context.farmId" class="list-filter-search" v-model="search" :aria-label="customersMode ? 'Tìm tên hoặc số điện thoại khách hàng' : 'Tìm mã đơn, khách hàng hoặc số điện thoại'" :placeholder="customersMode ? 'Tìm tên hoặc số điện thoại khách hàng' : 'Tìm mã đơn, khách hàng hoặc số điện thoại'" hide-details density="compact" variant="outlined" />
     </div>
     <v-progress-linear v-if="loading" indeterminate color="primary" aria-label="Đang tải" />
     <v-alert v-if="error" type="error" variant="tonal" class="ma-4">{{ error }}<v-btn variant="text" @click="loadList">Thử lại</v-btn></v-alert>
@@ -235,8 +246,8 @@ loadList()
     <v-card-text><ol class="wizard-steps" aria-label="Các bước lập đơn"><li v-for="(title,index) in ['Khách hàng','Chọn giống','Kiểm tra']" :key="title" :class="{active: editorStep === index + 1, done: editorStep > index + 1}" :aria-current="editorStep === index + 1 ? 'step' : undefined"><span>{{ index + 1 }}</span>{{ title }}</li></ol>
      <v-alert v-if="optionError" type="error" variant="tonal" class="mb-4">{{ optionError }}<v-btn variant="text" @click="loadOptions">Thử lại</v-btn></v-alert>
      <v-form id="order-form" @submit.prevent="editorStep < 3 ? advanceEditor() : saveDraft()">
-      <section v-if="editorStep === 1" aria-label="Thông tin khách hàng của đơn"><h3 class="form-section-title">Thông tin khách hàng &amp; giao giống</h3><v-text-field v-model="customerSearch" aria-label="Tìm khách hàng theo tên / điện thoại" placeholder="Tìm khách hàng theo tên / điện thoại" prepend-inner-icon="mdi-magnify" :disabled="saving" /><v-select v-model="form.customerId" label="Khách hàng *" :items="selectedCustomerOptions" item-title="name" item-value="id" :loading="optionsLoading" :disabled="saving" /><Pagination v-model:page="customerPage" :page-size="25" :sizes="[25]" :total="customerTotal" :loading="optionsLoading" /><div class="customer-preview" v-if="selectedCustomer"><v-icon icon="mdi-account-outline" /><div><strong>{{ selectedCustomer.name }}</strong><p>{{ selectedCustomer.phone || 'Chưa có số điện thoại' }} · {{ selectedCustomer.address || 'Chưa có địa chỉ' }}</p></div></div><v-text-field v-model="form.expectedDeliveryDate" type="date" label="Ngày dự kiến giao" :disabled="saving" class="mt-5" /><v-textarea v-model="form.notes" label="Ghi chú đơn hàng" rows="2" maxlength="4000" :disabled="saving" /></section>
-      <section v-else-if="editorStep === 2" aria-label="Các lô giống trong đơn"><h3 class="form-section-title">Chọn lô giống &amp; số lượng</h3><v-text-field v-model="batchSearch" aria-label="Tìm lô sẵn sàng bán theo mã" placeholder="Tìm lô sẵn sàng bán theo mã" prepend-inner-icon="mdi-magnify" :disabled="saving" /><v-alert type="info" variant="tonal" density="compact" class="mb-5">Lượng khả dụng chưa trừ các đơn nháp. Máy chủ kiểm tra và giữ lượng khi xác nhận đơn.</v-alert><article v-for="(item,index) in form.items" :key="index" class="draft-item"><div class="draft-item-heading"><strong>Lô giống {{ index + 1 }}</strong><v-btn variant="text" color="error" size="small" :disabled="saving || form.items.length === 1" :aria-label="`Xóa dòng ${index + 1}`" @click="form.items.splice(index,1)">Xóa dòng</v-btn></div><v-select v-model="item.batchId" :label="`Lô giống ${index + 1} *`" :items="selectedBatchOptions" item-value="id" :item-title="b => `${b.batchCode} · ${b.tank?.name || ''}${b.availableQuantity != null ? ' · Khả dụng: ' + quantity(b.availableQuantity) : ''}`" :disabled="saving" /><div class="form-grid"><v-text-field v-model="item.quantity" label="Số lượng (con) *" inputmode="numeric" :disabled="saving" /><v-text-field v-model="item.unitPrice" label="Đơn giá VND *" inputmode="decimal" :disabled="saving" /></div><div class="line-total">Thành tiền <strong>{{ money(lineAmount(item)) }}</strong></div></article><Pagination v-model:page="batchPage" :page-size="25" :sizes="[25]" :total="batchTotal" :loading="optionsLoading" /><v-btn variant="outlined" prepend-icon="mdi-plus" :disabled="saving || form.items.length >= 100" @click="form.items.push({batchId:'',quantity:'',unitPrice:''})">Thêm lô giống</v-btn></section>
+      <section v-if="editorStep === 1" aria-label="Thông tin khách hàng của đơn"><h3 class="form-section-title">Thông tin khách hàng &amp; giao giống</h3><SearchAutocomplete v-model="customerSearch" v-model:selected="form.customerId" placeholder="Tìm khách hàng theo tên / điện thoại" label="Khách hàng *" :items="selectedCustomerOptions" item-title="name" item-value="id" :loading="optionsLoading" :disabled="saving" /><Pagination v-model:page="customerPage" :page-size="25" :sizes="[25]" :total="customerTotal" :loading="optionsLoading" /><div class="customer-preview" v-if="selectedCustomer"><v-icon icon="mdi-account-outline" /><div><strong>{{ selectedCustomer.name }}</strong><p>{{ selectedCustomer.phone || 'Chưa có số điện thoại' }} · {{ selectedCustomer.address || 'Chưa có địa chỉ' }}</p></div></div><v-text-field v-model="form.expectedDeliveryDate" type="date" label="Ngày dự kiến giao" :disabled="saving" class="mt-5" /><v-textarea v-model="form.notes" label="Ghi chú đơn hàng" rows="2" maxlength="4000" :disabled="saving" /></section>
+      <section v-else-if="editorStep === 2" aria-label="Các lô giống trong đơn"><h3 class="form-section-title">Chọn lô giống &amp; số lượng</h3><SearchAutocomplete v-model="batchSearch" aria-label="Tìm lô sẵn sàng bán theo mã" placeholder="Tìm lô sẵn sàng bán theo mã" :disabled="saving" /><v-alert type="info" variant="tonal" density="compact" class="mb-5">Lượng khả dụng chưa trừ các đơn nháp. Máy chủ kiểm tra và giữ lượng khi xác nhận đơn.</v-alert><article v-for="(item,index) in form.items" :key="index" class="draft-item"><div class="draft-item-heading"><strong>Lô giống {{ index + 1 }}</strong><v-btn variant="text" color="error" size="small" :disabled="saving || form.items.length === 1" :aria-label="`Xóa dòng ${index + 1}`" @click="form.items.splice(index,1)">Xóa dòng</v-btn></div><v-select v-model="item.batchId" :label="`Lô giống ${index + 1} *`" :items="selectedBatchOptions" item-value="id" :item-title="b => `${b.batchCode} · ${b.tank?.name || ''}${b.availableQuantity != null ? ' · Khả dụng: ' + quantity(b.availableQuantity) : ''}`" :disabled="saving" /><div class="form-grid"><v-text-field v-model="item.quantity" label="Số lượng (con) *" inputmode="numeric" :disabled="saving" /><v-text-field v-model="item.unitPrice" label="Đơn giá VND *" inputmode="decimal" :disabled="saving" /></div><div class="line-total">Thành tiền <strong>{{ money(lineAmount(item)) }}</strong></div></article><Pagination v-model:page="batchPage" :page-size="25" :sizes="[25]" :total="batchTotal" :loading="optionsLoading" /><v-btn variant="outlined" prepend-icon="mdi-plus" :disabled="saving || form.items.length >= 100" @click="form.items.push({batchId:'',quantity:'',unitPrice:''})">Thêm lô giống</v-btn></section>
       <section v-else aria-label="Kiểm tra đơn trước khi lưu"><h3 class="form-section-title">Kiểm tra trước khi lưu</h3><dl class="review-grid"><div><dt>Khách hàng</dt><dd>{{ selectedCustomer?.name || '—' }}</dd></div><div><dt>Dự kiến giao</dt><dd>{{ form.expectedDeliveryDate || 'Chưa chọn ngày' }}</dd></div><div><dt>Điện thoại</dt><dd>{{ selectedCustomer?.phone || '—' }}</dd></div><div><dt>Ghi chú</dt><dd class="notes">{{ form.notes || 'Không có ghi chú' }}</dd></div></dl><div class="table-wrap"><v-table class="mobile-records"><thead><tr><th>Lô giống</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody><tr v-for="(item,index) in form.items" :key="index"><td data-label="Lô giống">{{ batchName(item.batchId) }}</td><td data-label="Số lượng">{{ quantity(item.quantity) }} con</td><td data-label="Đơn giá">{{ money(item.unitPrice) }}</td><td data-label="Thành tiền">{{ money(lineAmount(item)) }}</td></tr></tbody></v-table></div><div class="review-total"><span>Tổng giá trị đơn</span><strong>{{ money(draftTotal) }}</strong></div><v-alert type="info" variant="tonal" class="mt-5">Đơn được lưu ở trạng thái Nháp, chưa giữ lượng giống. Quản lý kiểm tra và xác nhận sau khi lưu.</v-alert></section>
       <v-alert v-if="actionError" type="error" variant="tonal" class="mt-4">{{ actionError }}</v-alert>
      </v-form>

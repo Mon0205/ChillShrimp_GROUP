@@ -1,4 +1,5 @@
 <script setup>
+import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
 import { computed } from 'vue'
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import AppShell from '../../components/shell/index.vue'
@@ -45,7 +46,7 @@ const canEdit = batch => (canManage.value || isTechnician.value) && !['sold', 'c
     <template v-else>
       <v-card class="list-card production-board" elevation="0">
         <div class="list-controls">
-          <v-text-field class="list-filter-search" aria-label="Tìm lô giống" placeholder="Tìm lô giống" v-model="search" prepend-inner-icon="mdi-magnify" clearable density="compact" variant="outlined" hide-details />
+          <SearchAutocomplete :key="farmId" class="list-filter-search" aria-label="Tìm lô giống" placeholder="Tìm lô giống" v-model="search" density="compact" variant="outlined" hide-details />
           <v-select aria-label="Trạng thái" placeholder="Trạng thái" v-model="statusFilter" :items="[{ title: 'Tất cả trạng thái', value: '' }, ...statusOptions]" density="compact" variant="outlined" hide-details />
         </div>
         <v-progress-linear v-if="listLoading" class="list-progress" indeterminate color="primary" rounded />
