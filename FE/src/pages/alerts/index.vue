@@ -119,7 +119,6 @@ async function openDetail(id) {
       if (current.signal.aborted) return
       Object.assign(detail.value, receipt.data)
       notifyRefresh()
-      loadList()
     }
   } catch (err) { if (!current.signal.aborted) detailError.value = err.message }
   finally { if (!current.signal.aborted) detailLoading.value = false }
@@ -149,7 +148,7 @@ async function mutateResponsibility(suffix, method, body) {
     const result = await api(url(farmId, `/${encodeURIComponent(id)}/${suffix}`), { method, signal: current.signal, body: JSON.stringify({ ...body, assignmentVersion: detail.value.assignmentVersion }) })
     if (current.signal.aborted) return
     detail.value = { ...detail.value, ...result.data }; notes.value = ''; nextStatus.value = 'resolved'
-    loadAssignees(); loadList(); notifyRefresh()
+    loadAssignees(); notifyRefresh()
   } catch (err) {
     if (!current.signal.aborted) {
       actionError.value = err.message
@@ -187,6 +186,7 @@ async function refreshDetail() {
 useAlertRealtime({
   farmId: () => context.farmId, enabled: () => canView.value && Boolean(auth.user?.id),
   busy: () => saving.value || detailLoading.value,
+  refreshOnFirstConnect: false,
   refresh: changes => Promise.all([
     loadList(),
     changes.all || changes.alertIds.has(route.query.alertId) ? refreshDetail() : Promise.resolve(),

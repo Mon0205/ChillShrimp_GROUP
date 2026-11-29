@@ -1,6 +1,5 @@
 <script setup>
-import AlertBell from '../alerts/AlertBell.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { logout, useAuth } from '../../composables/auth.js'
@@ -11,6 +10,8 @@ const auth = useAuth()
 const farmContext = useFarmContext()
 const router = useRouter()
 const route = useRoute()
+const alertBellTarget = inject('alertBellTarget')
+const notifications = ref(null)
 const { width } = useDisplay()
 const mobile = computed(() => width.value <= 1000)
 const signingOut = ref(false)
@@ -27,8 +28,12 @@ const canViewInventory = computed(() => ['OWNER', 'FARM_MANAGER', 'WAREHOUSE_STA
 const canViewFeedingReport = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
 
 onMounted(async () => {
-  try { await loadFarmContext(true) }
+  alertBellTarget.value = notifications.value
+  try { await loadFarmContext() }
   catch (error) { showToast(error.message, 'error') }
+})
+onBeforeUnmount(() => {
+  if (alertBellTarget.value === notifications.value) alertBellTarget.value = null
 })
 
 function setSidebarMode(mode) {
@@ -54,7 +59,7 @@ async function signOut() {
 </script>
 
 <template>
-  <v-layout class="app-shell" :class="{ 'workspace-ledger': ['/inventory-supplies','/inventory-usage','/inventory-requests','/sales-orders','/customers','/seed-suppliers','/users','/farms'].includes(route.path), 'workspace-care': route.path === '/care-logs', 'workspace-production': route.path === '/seed-batches', 'workspace-quality': route.path === '/quality-checks', 'workspace-report': route.path === '/feeding-report', 'workspace-profile': route.path === '/profile' }">
+  <v-layout class="app-shell" :class="{ 'workspace-ponds': route.path === '/ponds-tanks', 'workspace-ledger': ['/inventory-supplies','/inventory-usage','/inventory-requests','/sales-orders','/customers','/seed-suppliers','/users','/farms'].includes(route.path), 'workspace-care': route.path === '/care-logs', 'workspace-production': route.path === '/seed-batches', 'workspace-quality': route.path === '/quality-checks', 'workspace-report': route.path === '/feeding-report', 'workspace-profile': route.path === '/profile' }">
     <v-app-bar height="66" elevation="0" border="b" class="workspace-topbar">
       <v-app-bar-nav-icon v-if="mobile" class="navbar-toggle" aria-label="Mở điều hướng" @click="drawer = !drawer" />
       <router-link class="navbar-brand" to="/dashboard" aria-label="ChillShrimp Dashboard"><span class="navbar-brand-mark"><img src="../../assets/login/logo.svg" alt="" width="32" height="32" /></span><span class="navbar-brand-copy">Chill<span>Shrimp</span></span></router-link>
@@ -78,7 +83,7 @@ async function signOut() {
       <v-chip v-else-if="selectedFarm" class="current-farm" variant="flat" prepend-icon="mdi-home-outline">
         {{ selectedFarm.name }}
       </v-chip>
-      <div class="navbar-notifications"><AlertBell /></div>
+      <div ref="notifications" class="navbar-notifications"></div>
       <v-menu location="bottom end" :offset="10">
         <template #activator="{ props }">
           <v-btn v-bind="props" class="navbar-account" variant="text" height="44" aria-label="Mở menu tài khoản" :append-icon="mobile ? undefined : 'mdi-chevron-down'">
@@ -113,7 +118,7 @@ async function signOut() {
       :permanent="!mobile"
       :rail="!mobile && sidebarMode === 'collapsed'"
       :expand-on-hover="!mobile && sidebarMode === 'collapsed'"
-      :width="224"
+      :width="248"
       :rail-width="72"
       :open-delay="100"
       :close-delay="160"
@@ -149,13 +154,25 @@ async function signOut() {
 </template>
 
 <style scoped>
-.app-shell{height:100vh;height:100dvh;flex:none;overflow:hidden;color:#203e45;background:#f0f5f8;font-family:ChillWorkspaceManrope,'Segoe UI',sans-serif}
+.app-shell{height:100vh;height:100dvh;flex:none;overflow:hidden;color:#203e45;background:#f1f7f5;font-family:var(--workspace-font)}
 .workspace-sidebar.v-navigation-drawer--temporary{top:66px!important;height:calc(100% - 66px)!important}
 .workspace-sidebar :deep(.v-navigation-drawer__content){scrollbar-width:none}.workspace-sidebar :deep(.v-navigation-drawer__content::-webkit-scrollbar){display:none}
 .workspace-topbar{background:#fff!important}.app-shell :deep(.v-main__scroller){min-height:0;overscroll-behavior-y:contain;scrollbar-gutter:stable}
-.sidebar-links{padding-top:18px!important}.sidebar-links :deep(.v-list-item){min-height:43px;margin-bottom:5px;border-radius:7px!important;color:#d5eae5}.sidebar-links :deep(.v-list-item-title){font-size:11px;font-weight:500;white-space:normal;line-height:1.55}.sidebar-links :deep(.v-list-item--active){color:white;background:#ffffff13;box-shadow:inset 3px 0 #82d9bf}.sidebar-links :deep(.v-list-item--active .v-list-item-title){font-weight:700}.sidebar-links :deep(.v-list-item__prepend .v-icon){font-size:18px;opacity:.85}.sidebar-links :deep(.v-list-item__spacer){width:12px}
+.sidebar-links{padding-top:18px!important}
+.sidebar-links :deep(.v-list-item){min-height:46px;margin-bottom:5px;border-radius:7px!important;color:#d5eae5}
+.sidebar-links :deep(.v-list-item-title){
+  font-family:var(--workspace-font);
+  font-size:14px;
+  font-weight:600;
+  white-space:normal;
+  line-height:1.45;
+}
+.sidebar-links :deep(.v-list-item--active){color:white;background:#ffffff13;box-shadow:inset 3px 0 #82d9bf}
+.sidebar-links :deep(.v-list-item--active .v-list-item-title){font-weight:700}
+.sidebar-links :deep(.v-list-item__prepend .v-icon){font-size:20px;opacity:.85}
+.sidebar-links :deep(.v-list-item__spacer){width:12px}
 .workspace-sidebar.v-navigation-drawer--rail :deep(.sidebar-links) {
-  width: 224px;
+  width: 248px;
 }
 .workspace-sidebar.v-navigation-drawer--rail :deep(.sidebar-links .v-list-item) {
   padding-inline-start: 15px;
@@ -168,7 +185,28 @@ async function signOut() {
   opacity: 1;
   transition-delay: 90ms;
 }
-.main-content{max-width:1500px;min-width:0;padding:28px 28px 45px}@media(max-width:760px){.main-content{padding:23px 16px 35px}.navbar-farm-select{margin-right:0;flex-basis:170px;min-width:100px}.current-farm{max-width:calc(100vw - 180px);font-size:11px}.workspace-topbar :deep(.v-toolbar__content){padding-inline:0}.sidebar-links :deep(.v-list-item-title){font-size:12px}}
+.workspace-sidebar.v-navigation-drawer--rail:not(.v-navigation-drawer--is-hovering) .sidebar-links {
+  width: 100%;
+}
+.workspace-sidebar.v-navigation-drawer--rail:not(.v-navigation-drawer--is-hovering) .sidebar-links :deep(.v-list-item) {
+  display: flex;
+  justify-content: center;
+  padding-inline: 0;
+}
+.workspace-sidebar.v-navigation-drawer--rail:not(.v-navigation-drawer--is-hovering) .sidebar-links :deep(.v-list-item__content) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.workspace-sidebar.v-navigation-drawer--rail:not(.v-navigation-drawer--is-hovering) .sidebar-links :deep(.v-list-item__spacer) {
+  display: none;
+}
+.workspace-sidebar.v-navigation-drawer--rail:not(.v-navigation-drawer--is-hovering) .sidebar-links :deep(.v-list-item--active) {
+  box-shadow: none;
+}
+.main-content{max-width:1500px;min-width:0;padding:28px 28px 45px}@media(max-width:760px){.main-content{padding:23px 16px 35px}.navbar-farm-select{margin-right:0;flex-basis:170px;min-width:100px}.current-farm{max-width:calc(100vw - 180px);font-size:11px}.workspace-topbar :deep(.v-toolbar__content){padding-inline:0}}
 
 .workspace-topbar{border-bottom:1px solid #dce7e7!important;box-shadow:0 2px 12px #16433c04!important}
 .workspace-topbar :deep(.v-toolbar__content){padding-inline:22px;gap:12px}

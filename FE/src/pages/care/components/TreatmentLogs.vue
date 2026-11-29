@@ -3,7 +3,7 @@ import Pagination from '../../../components/pagination/index.vue'
 import DateRange from './DateRange.vue'
 import LoadingIndicator from '../../../components/loading/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { selectFarm, useFarmContext } from '../../../composables/farm-context.js'
+import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 
@@ -45,10 +45,8 @@ function formatDateTime(value) {
 }
 
 async function loadFarms() {
-  farms.value = (await api('/farms')).data
-  farmContext.farms = farms.value
-  farmContext.ready = true
-  if (!farms.value.some((farm) => farm.id === farmId.value)) selectFarm(farms.value[0]?.id || '')
+  await loadFarmContext()
+  farms.value = farmContext.farms
 }
 
 async function loadReferenceData() {

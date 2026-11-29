@@ -27,7 +27,7 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
       <div class="list-controls">
         <v-text-field class="list-filter-search" aria-label="Tìm vật tư" placeholder="Tìm vật tư" v-model="query" prepend-inner-icon="mdi-magnify" clearable density="compact" variant="outlined" hide-details />
         <v-select :model-value="categoryFilter || null" @update:model-value="categoryFilter = $event ?? ''" :items="categoryOptions" aria-label="Nhóm vật tư" placeholder="Nhóm vật tư" clearable density="compact" variant="outlined" hide-details />
-        <v-select v-model="lowStockOnly" :items="[{ title: 'Tất cả mức tồn kho', value: false }, { title: 'Sắp hết', value: true }]" aria-label="Cảnh báo số lượng" placeholder="Cảnh báo số lượng" density="compact" variant="outlined" hide-details />
+        <v-select v-model="lowStockOnly" :items="[{ title: 'Tất cả mức tồn kho', value: false }, { title: 'Dưới ngưỡng', value: true }]" aria-label="Cảnh báo số lượng" placeholder="Cảnh báo số lượng" density="compact" variant="outlined" hide-details />
       </div>
 
       <LoadingIndicator v-if="loading" />
@@ -40,7 +40,7 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
               <td data-label="Vật tư"><strong>{{ item.name }}</strong><small v-if="item.description" class="description">{{ item.description }}</small></td>
               <td data-label="Nhóm">{{ categoryNames[item.category] || item.category }}</td>
               <td data-label="Đơn vị">{{ item.unit }}</td>
-              <td data-label="Tồn hiện tại"><span :class="['quantity', { low: item.isBelowThreshold }]">{{ formatNumber(item.quantity) }} {{ item.unit }}</span><small v-if="item.isBelowThreshold" class="low-note">Sắp hết</small></td>
+              <td data-label="Tồn hiện tại"><span :class="['quantity', { low: item.isBelowThreshold }]">{{ formatNumber(item.quantity) }} {{ item.unit }}</span></td>
               <td data-label="Đơn giá">{{ formatNumber(item.unitPrice, 2) }}</td>
               <td data-label="Ngưỡng cảnh báo">{{ formatNumber(item.minThreshold) }} {{ item.unit }}</td>
               <td v-if="canManage" class="action-col" data-label="Thao tác">
@@ -174,43 +174,35 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
 .supplies-page { color:#173f3a; }
 .page-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; margin-bottom:24px; }.heading-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .eyebrow { margin:0 0 8px; color:#078575; font-size:10px; font-weight:800; letter-spacing:1px; }
-h1 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }
 .subtitle { margin:8px 0 0; color:#71827e; font-size:13px; }
 .filter-row { display:grid; grid-template-columns:minmax(200px,1fr) minmax(170px,.75fr) auto auto; align-items:center; gap:12px; margin-bottom:17px; }
-.state-message { padding:34px 20px; border:1px solid #dbe9e5; border-radius:8px; color:#71827e; background:#fff; text-align:center; }
 .error-state { color:#a33b3b; }
-.table-wrap { overflow:hidden; border:1px solid #dbe9e5; border-radius:8px; background:#fff; }
 .supplies-table :deep(th) { color:#71827e; font-size:10px; font-weight:800; text-transform:uppercase; white-space:nowrap; }
 .supplies-table :deep(td) { color:#34514c; font-size:12px; }
 .description,.low-note { display:block; margin-top:3px; max-width:260px; overflow:hidden; color:#83918e; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
-.quantity { font-weight:700; }.quantity.low,.low-note { color:#b34a32; }
+
 .action-col { min-width:230px; text-align:right !important; white-space:nowrap; }
 .empty-row { height:100px; color:#83918e !important; text-align:center; }
 .table-footer { display:flex; align-items:center; justify-content:space-between; min-height:52px; padding:0 14px; border-top:1px solid #e5eeeb; color:#71827e; font-size:11px; }
 .pager { display:flex; align-items:center; gap:8px; }
-.form-card { border-radius:8px !important; }.form-card :deep(.v-card-title) { padding:20px 22px 8px; font-size:18px; font-weight:800; }.form-card :deep(.v-card-text) { padding:12px 22px; }
-.form-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }.full-width { grid-column:1/-1; }
+
+
 .delete-note { margin-top:10px; color:#71827e; font-size:13px; }
-.import-note { margin:8px 0 0; color:#71827e; font-size:12px; line-height:1.5; }.history-table-wrap { overflow:auto; border:1px solid #dbe9e5; border-radius:6px; }.history-table-wrap :deep(th) { color:#71827e; font-size:10px; text-transform:uppercase; white-space:nowrap; }.history-table-wrap :deep(td) { color:#34514c; font-size:12px; }
-.adjustment-stock { margin:0 0 12px; color:#71827e; font-size:13px; }.adjustment-stock strong { color:#173f3a; }
+
+
 @media(max-width:760px) { .page-heading { align-items:flex-start; flex-direction:column; }.filter-row { grid-template-columns:1fr 1fr; }.filter-row .v-btn { grid-column:1/-1; }.table-wrap { overflow-x:auto; }.form-grid { grid-template-columns:1fr; }.full-width { grid-column:auto; } }
 
 
-h1 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }
 .description { display:block; margin-top:3px; max-width:260px; overflow:hidden; color:#83918e; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
-.form-card { border-radius:8px !important; }.form-card :deep(.v-card-title) { padding:20px 22px 8px; font-size:18px; font-weight:800; }.form-card :deep(.v-card-text) { padding:12px 22px; }
-.form-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }.full-width { grid-column:1/-1; }
+
+
 @media(max-width:760px) {.filter-row .v-btn { grid-column:1/-1; }.form-grid { grid-template-columns:1fr; }.full-width { grid-column:auto; } }
 
 
-h1 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }
-.state-message { padding:34px 20px; border:1px solid #dbe9e5; border-radius:8px; color:#71827e; background:#fff; text-align:center; }
-.table-wrap { overflow:hidden; border:1px solid #dbe9e5; border-radius:8px; background:#fff; }
-.quantity { font-weight:700; }.quantity.low { color:#b34a32; }
-.form-card { border-radius:8px !important; }.form-card :deep(.v-card-title) { padding:20px 22px 8px; font-size:18px; font-weight:800; }.form-card :deep(.v-card-text) { padding:12px 22px; }
-.form-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }.full-width { grid-column:1/-1; }
-.import-note { margin:8px 0 0; color:#71827e; font-size:12px; line-height:1.5; }.history-table-wrap { overflow:auto; border:1px solid #dbe9e5; border-radius:6px; }.history-table-wrap :deep(th) { color:#71827e; font-size:10px; text-transform:uppercase; white-space:nowrap; }.history-table-wrap :deep(td) { color:#34514c; font-size:12px; }
-@media(max-width:760px) {.filter-row .v-btn { grid-column:1/-1; }.table-wrap { overflow-x:auto; }.form-grid { grid-template-columns:1fr; }.full-width { grid-column:auto; } }
+
+
+
+.import-note { margin:8px 0 0; color:#71827e; font-size:12px; line-height:1.5; }
 
 
 h1 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }

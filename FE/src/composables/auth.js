@@ -43,14 +43,7 @@ export function installSessionHandling(router) {
   watch(() => auth.user?.id, id => setAlertSocketUser(id), { immediate: true, flush: 'sync' })
 
   let expiryTimer
-  let checkingSession = false
   let expiring = false
-
-  const checkSession = async () => {
-    if (checkingSession || expiring || !auth.user) return
-    checkingSession = true
-    try { await loadUser() } finally { checkingSession = false }
-  }
 
   const scheduleExpiry = () => {
     window.clearTimeout(expiryTimer)
@@ -77,12 +70,10 @@ export function installSessionHandling(router) {
     if (document.visibilityState === 'hidden' || !auth.user || expiring) return
     // The server deadline stays fixed across activity, reloads and tab resumes.
     scheduleExpiry()
-    if (!expiring) void checkSession()
   }
 
   window.addEventListener('auth:session-expired', expireSession)
 
-  window.addEventListener('focus', resumeSession)
   document.addEventListener('visibilitychange', resumeSession)
   watch(() => auth.user?.sessionExpiresAt, () => {
     scheduleExpiry()

@@ -5,6 +5,7 @@ import { neonAuth } from '../../config/neon-auth.js'
 import { accountAccess } from './account-access.service.js'
 
 const validEmail = (value) => typeof value === 'string' && /^\S+@\S+\.\S+$/.test(value)
+const allowedClockSkewMs = 5_000
 
 export async function readNeonSession({ readOnly = false } = {}) {
   // Always ask Neon so a revoked session cannot survive the SDK cookie cache.
@@ -17,7 +18,7 @@ export async function readNeonSession({ readOnly = false } = {}) {
   const neonExpiresAt = Date.parse(data.session?.expiresAt)
   const now = Date.now()
   const expiresAt = Math.min(neonExpiresAt, createdAt + 24 * 60 * 60 * 1000)
-  if (!Number.isFinite(expiresAt) || createdAt > now || expiresAt <= now) {
+  if (!Number.isFinite(expiresAt) || createdAt > now + allowedClockSkewMs || expiresAt <= now) {
     throw createHttpError(401, 'Phiên đăng nhập đã hết hạn.')
   }
   return { ...data, sessionExpiresAt: new Date(expiresAt) }

@@ -3,7 +3,7 @@ import LocalPages from '../../components/pagination/LocalPages.vue'
 import tankIllustration from '../../assets/ponds/tank-photo.png'
 import AppShell from '../../components/shell/index.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { selectFarm, useFarmContext } from '../../composables/farm-context.js'
+import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
 
@@ -109,11 +109,8 @@ function queryString() {
 }
 
 async function loadFarms() {
-  const result = await api('/farms')
-  farms.value = result.data
-  farmContext.farms = result.data
-  farmContext.ready = true
-  if (!farms.value.some((farm) => farm.id === farmId.value)) selectFarm(farms.value[0]?.id || '')
+  await loadFarmContext()
+  farms.value = farmContext.farms
 }
 
 async function loadAreas() {

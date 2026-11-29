@@ -122,11 +122,10 @@ onMounted(() => { loadOptions(); loadRows() })
 .list-card { border:1px solid #dce6e2; background:#fff; }
 .quality-filters { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:20px; }
 .quality-filters > .v-input { flex:0 0 180px; max-width:100%; }
-.quality-filters > .date-range { flex-basis:300px; }
 .quality-row { cursor:pointer; }
 .quality-row:focus-visible { outline:2px solid #078575; outline-offset:-2px; }
 .inspection-thumb { display:block; width:64px; height:48px; object-fit:cover; border-radius:6px; }
 .dialog-card { padding:24px; }
 .dialog-actions { display:flex; justify-content:flex-end; gap:8px; }
-@media(max-width:600px) { .quality-filters > .v-input { flex:1 1 160px; } .quality-filters > .date-range { flex-basis:100%; } }
+@media(max-width:600px) { .quality-filters > .v-input { flex:1 1 160px; } }
 </style>
