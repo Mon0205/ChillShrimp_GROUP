@@ -65,10 +65,63 @@ export function monthsBetween(from, to) {
 }
 
 // The report's month range: both ends given, or neither (the last six months up to this one).
-export function reportRange(filters = {}, now = new Date()) {
+export function reportRange(filters = {}, now = new Date(), period = 'month') {
+  if (period !== 'month') return dayRange(filters, now, period)
   if (!filters.from && !filters.to) return lastMonths(DEFAULT_REPORT_MONTHS, now)
   if (!filters.from || !filters.to) throw createHttpError(400, 'Cần chọn cả từ tháng và đến tháng.')
   return { from: filters.from, to: filters.to }
+}
+
+// ── Day and week views ──
+// The month view above is the default. A day or week view takes dates (YYYY-MM-DD) and groups the same
+// figures by Vietnamese calendar day, or by week (Monday to Sunday).
+export const PERIODS = ['day', 'week', 'month']
+export const MAX_PERIODS = { day: 31, week: 26, month: MAX_MONTHS }
+const DEFAULT_PERIODS = { day: 30, week: 12 }
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export function parsePeriod(value) {
+  if (value === undefined || value === '') return 'month'
+  if (!PERIODS.includes(value)) throw createHttpError(400, 'Kỳ báo cáo phải là day, week hoặc month.')
+  return value
+}
+
+export function parseDay(value, label = 'Ngày') {
+  const valid = typeof value === 'string' && DAY_PATTERN.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
+  if (!valid) throw createHttpError(400, `${label} phải có dạng YYYY-MM-DD.`)
+  return value
+}
+
+const addDays = (day, count) => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10)
+const dayStart = (day) => new Date(Date.parse(`${day}T00:00:00Z`) - VIETNAM_OFFSET_MS)
+export const vietnamDay = (now = new Date()) => new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 10)
+export const weekMonday = (day) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
+
+function dayRange(filters, now, period) {
+  if (!filters.from && !filters.to) {
+    const today = vietnamDay(now)
+    return { from: period === 'week' ? addDays(weekMonday(today), -7 * (DEFAULT_PERIODS.week - 1)) : addDays(today, -(DEFAULT_PERIODS.day - 1)), to: today }
+  }
+  if (!filters.from || !filters.to) throw createHttpError(400, 'Cần chọn cả từ ngày và đến ngày.')
+  return { from: filters.from, to: filters.to }
+}
+
+// Every day (or every week, named by its Monday) from `from` to `to`, and the instants the range spans.
+export function periodsBetween(period, from, to) {
+  if (period === 'month') return monthsBetween(from, to)
+  const last = parseDay(to, 'Đến ngày')
+  const step = period === 'week' ? 7 : 1
+  let cursor = parseDay(from, 'Từ ngày')
+  if (period === 'week') cursor = weekMonday(cursor)
+  const keys = []
+  while (cursor <= last) {
+    keys.push(cursor)
+    if (keys.length > MAX_PERIODS[period]) throw createHttpError(400, `Chỉ xem tối đa ${MAX_PERIODS[period]} ${period === 'week' ? 'tuần' : 'ngày'} mỗi lần.`)
+    cursor = addDays(cursor, step)
+  }
+  if (!keys.length) throw createHttpError(400, 'Từ ngày phải trước hoặc bằng đến ngày.')
+  return { keys, start: dayStart(keys[0]), end: dayStart(cursor) }
 }
 
 // "Owing" orders: confirmed, partly or fully delivered, and paid less than their value. The dashboard's
@@ -84,7 +137,9 @@ export async function findOwingOrderIds(farmId) {
   return rows.map((row) => row.id)
 }
 
-const vietnamMonthSql = (column) => Prisma.sql`to_char(date_trunc('month', ${Prisma.raw(column)} AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM')`
+// The period key of a timestamp column in Vietnam time: 'YYYY-MM', or 'YYYY-MM-DD' for a day or a week's Monday.
+// `period` is checked against PERIODS before it gets here, so Prisma.raw only ever sees a fixed word.
+export const periodSql = (column, period) => Prisma.sql`to_char(date_trunc(${Prisma.raw(`'${period}'`)}, ${Prisma.raw(column)} AT TIME ZONE 'Asia/Ho_Chi_Minh'), ${Prisma.raw(period === 'month' ? "'YYYY-MM'" : "'YYYY-MM-DD'")})`
 const inFarmsSql = (farmIds) => Prisma.sql`o."farm_id" IN (${Prisma.join(farmIds.map((id) => Prisma.sql`CAST(${id} AS UUID)`))})`
 
 // Money stays exact: SQL returns decimals as text and they are added with Prisma.Decimal, never JS floats.
@@ -108,13 +163,14 @@ const shapeFigures = (figures) => ({
  * totals, every month in the range (empty months as zero), figures per farm, and money still owed now
  * (not tied to the range). SQL groups each figure by farm and month; the sums are added up here.
  */
-export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to }) {
-  const { keys, start, end } = monthsBetween(from, to)
+export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, period = 'month' }) {
+  if (!PERIODS.includes(period)) throw createHttpError(400, 'Kỳ báo cáo không hợp lệ.')
+  const { keys, start, end } = periodsBetween(period, from, to)
   const inFarms = inFarmsSql(farmIds)
 
   const [deliveredRows, orderValueRows, collectedRows, outstandingRows] = await prisma.$transaction([
     prisma.$queryRaw(Prisma.sql`
-      SELECT o."farm_id"::text AS "farmId", ${vietnamMonthSql('d."created_at"')} AS "month",
+      SELECT o."farm_id"::text AS "farmId", ${periodSql('d."created_at"', period)} AS "month",
              COALESCE(SUM(di."quantity" * oi."unit_price"), 0)::text AS "revenue",
              COALESCE(SUM(di."quantity"), 0)::bigint AS "deliveredQuantity"
       FROM "sales_delivery_items" di
@@ -124,14 +180,14 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to }
       WHERE ${inFarms} AND d."created_at" >= ${start} AND d."created_at" < ${end}
       GROUP BY 1, 2`),
     prisma.$queryRaw(Prisma.sql`
-      SELECT o."farm_id"::text AS "farmId", ${vietnamMonthSql('o."confirmed_at"')} AS "month",
+      SELECT o."farm_id"::text AS "farmId", ${periodSql('o."confirmed_at"', period)} AS "month",
              COALESCE(SUM(o."total_amount"), 0)::text AS "orderValue"
       FROM "sales_orders" o
       WHERE ${inFarms} AND o."confirmed_at" >= ${start} AND o."confirmed_at" < ${end}
         AND o."status" NOT IN (${Prisma.join(NOT_ORDER_VALUE_STATUSES)})
       GROUP BY 1, 2`),
     prisma.$queryRaw(Prisma.sql`
-      SELECT o."farm_id"::text AS "farmId", ${vietnamMonthSql('p."created_at"')} AS "month",
+      SELECT o."farm_id"::text AS "farmId", ${periodSql('p."created_at"', period)} AS "month",
              COALESCE(SUM(p."amount"), 0)::text AS "collected"
       FROM "sales_payments" p
       JOIN "sales_orders" o ON o."id" = p."order_id"
@@ -162,10 +218,15 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to }
     orders: rows.reduce((sum, row) => sum + Number(row.outstandingOrders), 0),
   })
 
+  // The month view keeps its original `byMonth` list; a day or week view returns `byPeriod`.
+  const series = period === 'month'
+    ? { byMonth: keys.map((month) => ({ month, ...shapeFigures(byMonth.get(month)) })) }
+    : { byPeriod: keys.map((key) => ({ key, ...shapeFigures(byMonth.get(key)) })) }
   return {
+    period,
     range: { from: keys[0], to: keys[keys.length - 1] },
     totals: shapeFigures(totals.get('all')),
-    byMonth: keys.map((month) => ({ month, ...shapeFigures(byMonth.get(month)) })),
+    ...series,
     outstanding: outstandingOf(outstandingRows),
     byFarm: farmIds.map((id) => ({
       farmId: id,
@@ -179,8 +240,8 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to }
  * Per lot of one farm: fish ordered on orders confirmed in the range, fish delivered and revenue in the
  * range, and the average selling price (empty until something is delivered). Highest revenue first.
  */
-export async function getRevenueByBatch({ farmId, from, to }) {
-  const { start, end } = monthsBetween(from, to)
+export async function getRevenueByBatch({ farmId, from, to, period = 'month' }) {
+  const { start, end } = periodsBetween(period, from, to)
   const inFarm = inFarmsSql([farmId])
   const rows = await prisma.$queryRaw(Prisma.sql`
     WITH delivered AS (
@@ -242,7 +303,8 @@ async function ownedFarms(userId) {
  */
 export async function getRevenueReport({ farmId, membership, actor, filters, now }) {
   if (!REPORT_ROLES.includes(membership?.role)) throw createHttpError(403, 'Bạn không có quyền xem doanh thu của trại này.')
-  const range = reportRange(filters, now)
+  const period = parsePeriod(filters?.period)
+  const range = { ...reportRange(filters, now, period), period }
   const [summary, byBatch, owned] = await Promise.all([
     getRevenueSummary({ farmId, ...range }),
     getRevenueByBatch({ farmId, ...range }),
@@ -259,7 +321,8 @@ export async function getRevenueReport({ farmId, membership, actor, filters, now
 export async function getCombinedRevenueReport({ actor, filters, now }) {
   const farms = await ownedFarms(actor.id)
   if (farms.length < 2) throw createHttpError(403, 'Chỉ Chủ trại sở hữu từ 2 trại trở lên mới xem được doanh thu gộp.')
-  const summary = await getRevenueSummary({ farmIds: farms.map((farm) => farm.id), ...reportRange(filters, now) })
+  const period = parsePeriod(filters?.period)
+  const summary = await getRevenueSummary({ farmIds: farms.map((farm) => farm.id), ...reportRange(filters, now, period), period })
   const farmById = new Map(farms.map((farm) => [farm.id, farm]))
   return {
     ...summary,

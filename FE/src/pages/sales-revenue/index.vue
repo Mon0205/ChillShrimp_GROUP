@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { api } from '../../services/api.js'
+import { downloadXlsx } from '../../utils/xlsx.js'
 
 // Revenue tab (spec: docs/superpowers/specs/2026-11-21-revenue-report-design.md; layout follows the
 // "Doanh thu" sketches on the dashboard design canvas). Owner and farm manager only. Revenue =
@@ -13,6 +14,8 @@ import { api } from '../../services/api.js'
 const REPORT_ROLES = ['OWNER', 'FARM_MANAGER']
 const DEFAULT_MONTHS = 6
 const MAX_MONTHS = 24
+const PERIODS = { day: 'Ngày', week: 'Tuần', month: 'Tháng' }
+const MAX_PERIODS = { day: 31, week: 26, month: MAX_MONTHS }
 const TOP_LOTS = 10
 const batchStatusNames = { active: 'Đang ương', ready_for_sale: 'Sẵn sàng bán', sold: 'Đã bán', failed: 'Thất bại', cancelled: 'Đã hủy' }
 const farmStatusNames = { active: 'Đang hoạt động', inactive: 'Ngừng hoạt động', archived: 'Đã lưu trữ' }
@@ -38,8 +41,20 @@ function vietnamMonth(offset = 0) {
 const currentMonth = vietnamMonth()
 const todayShort = (() => { const local = vietnamNow(); return `${String(local.getUTCDate()).padStart(2, '0')}/${String(local.getUTCMonth() + 1).padStart(2, '0')}` })()
 const isMonth = (value) => /^\d{4}-(0[1-9]|1[0-2])$/.test(value || '')
-const from = ref(isMonth(route.query.from) ? route.query.from : vietnamMonth(-(DEFAULT_MONTHS - 1)))
-const to = ref(isMonth(route.query.to) ? route.query.to : vietnamMonth())
+const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !Number.isNaN(Date.parse(value))
+const dayText = (offset = 0) => new Date(vietnamNow().getTime() + offset * 86400000).toISOString().slice(0, 10)
+const mondayOf = (day) => new Date(Date.parse(`${day}T00:00:00Z`) - ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10)
+const period = ref(Object.hasOwn(PERIODS, route.query.period) ? route.query.period : 'month')
+// Month view picks months; day and week views pick dates (defaults: last 30 days, last 12 weeks).
+function defaultRange(kind) {
+  if (kind === 'day') return { from: dayText(-29), to: dayText() }
+  if (kind === 'week') return { from: new Date(Date.parse(`${mondayOf(dayText())}T00:00:00Z`) - 77 * 86400000).toISOString().slice(0, 10), to: dayText() }
+  return { from: vietnamMonth(-(DEFAULT_MONTHS - 1)), to: vietnamMonth() }
+}
+const validKey = (kind, value) => (kind === 'month' ? isMonth(value) : isDay(value))
+const initial = defaultRange(period.value)
+const from = ref(validKey(period.value, route.query.from) ? route.query.from : initial.from)
+const to = ref(validKey(period.value, route.query.to) ? route.query.to : initial.to)
 const scope = ref(route.query.scope === 'all' ? 'all' : 'farm')
 const combined = computed(() => scope.value === 'all')
 
@@ -48,22 +63,33 @@ const role = computed(() => selectedFarm.value?.role || '')
 const canView = computed(() => REPORT_ROLES.includes(role.value))
 const showScope = computed(() => role.value === 'OWNER' && ownedFarms.value >= 2)
 
-const monthCount = computed(() => {
-  if (!isMonth(from.value) || !isMonth(to.value)) return 0
-  const [fy, fm] = from.value.split('-').map(Number)
-  const [ty, tm] = to.value.split('-').map(Number)
-  return (ty - fy) * 12 + (tm - fm) + 1
+// How many months, days or weeks the chosen range spans (a week is counted from its Monday).
+const periodCount = computed(() => {
+  if (!validKey(period.value, from.value) || !validKey(period.value, to.value)) return 0
+  if (period.value === 'month') {
+    const [fy, fm] = from.value.split('-').map(Number)
+    const [ty, tm] = to.value.split('-').map(Number)
+    return (ty - fy) * 12 + (tm - fm) + 1
+  }
+  const first = period.value === 'week' ? mondayOf(from.value) : from.value
+  return Math.floor((Date.parse(`${to.value}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / (86400000 * (period.value === 'week' ? 7 : 1))) + 1
 })
 const rangeError = computed(() => {
-  if (!isMonth(from.value) || !isMonth(to.value)) return 'Chọn đủ từ tháng và đến tháng.'
-  if (monthCount.value < 1) return 'Từ tháng phải trước hoặc bằng đến tháng.'
-  if (monthCount.value > MAX_MONTHS) return `Chỉ xem tối đa ${MAX_MONTHS} tháng mỗi lần.`
+  const unit = period.value === 'month' ? 'tháng' : 'ngày'
+  if (!validKey(period.value, from.value) || !validKey(period.value, to.value)) return `Chọn đủ từ ${unit} và đến ${unit}.`
+  if (periodCount.value < 1) return `Từ ${unit} phải trước hoặc bằng đến ${unit}.`
+  if (periodCount.value > MAX_PERIODS[period.value]) return `Chỉ xem tối đa ${MAX_PERIODS[period.value]} ${period.value === 'week' ? 'tuần' : unit} mỗi lần.`
   return ''
 })
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} đ`
 const count = (value) => Number(value || 0).toLocaleString('vi-VN')
-const monthLabel = (key) => { const [year, month] = key.split('-'); return `${month}/${year}` }
+const monthLabel = (key) => { const [year, month, day] = key.split('-'); return day ? `${day}/${month}/${year}` : `${month}/${year}` }
+// One column of the chart and one row of the table: a month, a day or a week (named by its Monday).
+const sundayOf = (monday) => new Date(Date.parse(`${monday}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10)
+const seriesLabel = (key) => (period.value === 'week' ? `${key.slice(8)}/${key.slice(5, 7)} – ${monthLabel(sundayOf(key))}` : monthLabel(key))
+const seriesShort = (key) => (period.value === 'month' ? `T${Number(key.split('-')[1])}` : `${key.slice(8)}/${key.slice(5, 7)}`)
+const seriesRows = computed(() => (report.value?.byPeriod ? report.value.byPeriod.map(({ key, ...figures }) => ({ month: key, ...figures })) : report.value?.byMonth) || [])
 const perFish = (revenue, quantity) => (Number(quantity) > 0 ? `${money(Number(revenue) / Number(quantity))}/con` : '—')
 // Short amounts for chart labels: "248 tr", "1.050 tr".
 function shortMoney(value) {
@@ -108,18 +134,18 @@ const totals = computed(() => {
 })
 
 const monthChart = computed(() => {
-  const months = report.value?.byMonth || []
+  const months = seriesRows.value
   if (!months.length) return null
   const top = niceMax(Math.max(...months.flatMap((row) => [Number(row.revenue), Number(row.collected)])))
   return {
     top,
     ticks: [0, top / 2, top].map((value) => ({ value, label: value ? shortMoney(value) : '0', bottom: percentOf(value, top) })),
     groups: months.map((row) => {
-      const current = row.month === currentMonth
+      const current = period.value === 'month' && row.month === currentMonth
       return {
         ...row,
         current,
-        short: `T${Number(row.month.split('-')[1])}${current ? ` · đến ${todayShort}` : ''}`,
+        short: `${seriesShort(row.month)}${current ? ` · đến ${todayShort}` : ''}`,
         revenueHeight: percentOf(row.revenue, top),
         collectedHeight: percentOf(row.collected, top),
       }
@@ -127,7 +153,7 @@ const monthChart = computed(() => {
   }
 })
 const monthChartLabel = computed(() => (monthChart.value?.groups || [])
-  .map((group) => `tháng ${monthLabel(group.month)}: doanh thu ${money(group.revenue)}, đã thu ${money(group.collected)}`)
+  .map((group) => `${PERIODS[period.value].toLowerCase()} ${seriesLabel(group.month)}: doanh thu ${money(group.revenue)}, đã thu ${money(group.collected)}`)
   .join('; '))
 
 // Horizontal bars: the top lots of the farm, or every farm in the combined view.
@@ -153,8 +179,29 @@ const hasSales = computed(() => {
   return Boolean(data) && [data.totals.revenue, data.totals.orderValue, data.totals.collected].some((value) => Number(value) > 0)
 })
 
+function exportReport() {
+  const data = report.value
+  if (!data) return
+  const n = Number
+  const detail = combined.value
+    ? { title: 'Theo trại', head: ['Trại', 'Mã trại', 'Trạng thái', 'Doanh thu (đ)', 'Số con đã giao', 'Giá trị đơn chốt (đ)', 'Tiền đã thu (đ)'],
+      rows: data.byFarm.map((r) => [r.farm.name, r.farm.code, farmStatusNames[r.farm.status] || r.farm.status, n(r.revenue), r.deliveredQuantity, n(r.orderValue), n(r.collected)]) }
+    : { title: 'Theo lô', head: ['Lô', 'Ao/bể', 'Trạng thái lô', 'Số con đã đặt', 'Số con đã giao', 'Doanh thu (đ)', 'Đơn giá bình quân (đ/con)'],
+      rows: data.byBatch.map((r) => [r.batchCode, r.tank?.code || '', batchStatusNames[r.batchStatus] || r.batchStatus, r.orderedQuantity, r.deliveredQuantity, n(r.revenue), r.averagePrice === null ? '' : n(r.averagePrice)]),
+      total: ['Tổng', '', '', '', batchTotals.value.delivered, batchTotals.value.revenue, ''] }
+  downloadXlsx(`doanh-thu_${period.value}_${data.range.from}_${data.range.to}${combined.value ? '_tat-ca-trai' : ''}.xlsx`, 'Doanh thu',
+    { title: 'BÁO CÁO DOANH THU', notes: [rangeText.value, subtitle.value] },
+    { title: `Theo ${PERIODS[period.value].toLowerCase()}`, head: [PERIODS[period.value], 'Doanh thu (đ)', 'Số con đã giao', 'Giá trị đơn chốt (đ)', 'Tiền đã thu (đ)'],
+      rows: seriesRows.value.map((r) => [seriesLabel(r.month), n(r.revenue), r.deliveredQuantity, n(r.orderValue), n(r.collected)]),
+      total: ['Tổng', n(data.totals.revenue), data.totals.deliveredQuantity, n(data.totals.orderValue), n(data.totals.collected)] },
+    { title: 'Còn phải thu (tại thời điểm xuất)', head: ['Số tiền (đ)', 'Số đơn còn nợ'], rows: [[n(data.outstanding.amount), data.outstanding.orders]] },
+    detail)
+}
+
 function syncQuery() {
   const query = { ...route.query, from: from.value, to: to.value }
+  if (period.value === 'month') delete query.period
+  else query.period = period.value
   if (combined.value) query.scope = 'all'
   else delete query.scope
   router.replace({ query })
@@ -168,6 +215,7 @@ async function load() {
   controller = current
   loading.value = true
   const params = new URLSearchParams({ from: from.value, to: to.value })
+  if (period.value !== 'month') params.set('period', period.value)
   const path = combined.value ? `/reports/revenue?${params}` : `/farms/${encodeURIComponent(farmContext.farmId)}/sales-orders/reports/revenue?${params}`
   try {
     const result = await api(path, { signal: current.signal })
@@ -196,6 +244,13 @@ function openFarm(farm) {
 }
 
 watch([from, to], reload)
+// Changing the period swaps the date inputs, so the range goes back to that period's default.
+watch(period, (kind) => {
+  report.value = null
+  const range = defaultRange(kind)
+  if (from.value === range.from && to.value === range.to) reload()
+  else { from.value = range.from; to.value = range.to } // the watcher above reloads
+})
 watch(scope, () => { report.value = null; reload() })
 watch([() => farmContext.farmId, role], () => {
   if (contextLoading.value) return
@@ -242,13 +297,20 @@ onBeforeUnmount(() => controller?.abort())
             </select>
           </div>
           <div class="field">
-            <label for="revenue-from">Từ tháng</label>
-            <input id="revenue-from" v-model.lazy="from" type="month" :max="to">
+            <label for="revenue-period">Xem theo</label>
+            <select id="revenue-period" v-model="period">
+              <option v-for="(label, key) in PERIODS" :key="key" :value="key">{{ label }}</option>
+            </select>
           </div>
           <div class="field">
-            <label for="revenue-to">Đến tháng</label>
-            <input id="revenue-to" v-model.lazy="to" type="month" :min="from">
+            <label for="revenue-from">{{ period === 'month' ? 'Từ tháng' : 'Từ ngày' }}</label>
+            <input id="revenue-from" v-model.lazy="from" :type="period === 'month' ? 'month' : 'date'" :max="to">
           </div>
+          <div class="field">
+            <label for="revenue-to">{{ period === 'month' ? 'Đến tháng' : 'Đến ngày' }}</label>
+            <input id="revenue-to" v-model.lazy="to" :type="period === 'month' ? 'month' : 'date'" :min="from">
+          </div>
+          <v-btn v-if="report" variant="outlined" height="40" class="export-button" @click="exportReport">Xuất Excel</v-btn>
         </form>
       </header>
 
@@ -275,19 +337,19 @@ onBeforeUnmount(() => controller?.abort())
         <template v-else>
           <section class="card" aria-labelledby="by-month">
             <div class="card-head">
-              <h2 id="by-month">{{ combined ? `Theo tháng (cộng ${report.farms} trại)` : 'Theo tháng' }}</h2>
+              <h2 id="by-month">{{ combined ? `Theo ${PERIODS[period].toLowerCase()} (cộng ${report.farms} trại)` : `Theo ${PERIODS[period].toLowerCase()}` }}</h2>
               <div class="legend" aria-hidden="true">
                 <span><span class="swatch revenue" />Doanh thu (đã giao)</span>
                 <span><span class="swatch collected" />Tiền đã thu</span>
-                <span><span class="swatch current" />Tháng chưa kết thúc</span>
+                <span v-if="period === 'month'"><span class="swatch current" />Tháng chưa kết thúc</span>
               </div>
             </div>
-            <div class="chart" role="img" :aria-label="`Doanh thu và tiền đã thu theo tháng: ${monthChartLabel}. Chi tiết ở bảng bên dưới.`">
+            <div class="chart" role="img" :aria-label="`Doanh thu và tiền đã thu theo ${PERIODS[period].toLowerCase()}: ${monthChartLabel}. Chi tiết ở bảng bên dưới.`">
               <div class="axis" aria-hidden="true"><span v-for="tick in monthChart.ticks" :key="tick.value" :style="{ bottom: tick.bottom }">{{ tick.label }}</span></div>
               <div class="plot" aria-hidden="true">
                 <div v-for="tick in monthChart.ticks.slice(1)" :key="tick.value" class="gridline" :style="{ bottom: tick.bottom }" />
                 <div class="groups">
-                  <div v-for="group in monthChart.groups" :key="group.month" class="group" :title="`Tháng ${monthLabel(group.month)}: doanh thu ${money(group.revenue)}, đã thu ${money(group.collected)}`">
+                  <div v-for="group in monthChart.groups" :key="group.month" class="group" :title="`${PERIODS[period]} ${seriesLabel(group.month)}: doanh thu ${money(group.revenue)}, đã thu ${money(group.collected)}`">
                     <div class="bar revenue" :class="{ current: group.current }" :style="{ height: group.revenueHeight }" />
                     <div class="bar collected" :class="{ current: group.current }" :style="{ height: group.collectedHeight }" />
                   </div>
@@ -298,11 +360,11 @@ onBeforeUnmount(() => controller?.abort())
             <div class="table-wrap">
               <table class="data-table month-table">
                 <thead>
-                  <tr><th scope="col" class="text">Tháng</th><th scope="col">Doanh thu</th><th scope="col">Số con đã giao</th><th scope="col">Giá trị đơn chốt</th><th scope="col">Tiền đã thu</th></tr>
+                  <tr><th scope="col" class="text">{{ PERIODS[period] }}</th><th scope="col">Doanh thu</th><th scope="col">Số con đã giao</th><th scope="col">Giá trị đơn chốt</th><th scope="col">Tiền đã thu</th></tr>
                 </thead>
                 <tbody>
-                  <tr v-for="row in report.byMonth" :key="row.month">
-                    <td class="text">{{ monthLabel(row.month) }} <span v-if="row.month === currentMonth" class="hint">(đến {{ todayShort }})</span></td>
+                  <tr v-for="row in seriesRows" :key="row.month">
+                    <td class="text">{{ seriesLabel(row.month) }} <span v-if="period === 'month' && row.month === currentMonth" class="hint">(đến {{ todayShort }})</span></td>
                     <td>{{ money(row.revenue) }}</td>
                     <td>{{ count(row.deliveredQuantity) }}</td>
                     <td>{{ money(row.orderValue) }}</td>
@@ -412,10 +474,11 @@ onBeforeUnmount(() => controller?.abort())
 h1 { margin: 0; color: #134e4a; font-size: 28px; font-weight: 700; }
 h2 { margin: 0; color: #134e4a; font-size: 17px; }
 
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.page-head { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
 .heading { display: flex; flex-direction: column; gap: 6px; }
 .heading p { margin: 0; color: #5f716d; font-size: 14px; }
 .filters { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.export-button { margin-left: auto; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label { color: #4f6662; font-size: 12px; font-weight: 500; }
 .field select, .field input { min-height: 40px; box-sizing: border-box; padding: 0 10px; border: 1px solid #b9c9c4; border-radius: 8px; background: #fff; color: #1f3a35; font: inherit; font-size: 14px; }

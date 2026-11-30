@@ -11,6 +11,7 @@ import PondsTanksPage from '../pages/ponds-tanks/index.vue'
 import SeedSuppliersPage from '../pages/seed-suppliers/index.vue'
 import SalesOrdersPage from '../pages/sales-orders/index.vue'
 import SalesRevenuePage from '../pages/sales-revenue/index.vue'
+import SalesCostPage from '../pages/sales-cost/index.vue'
 import SeedBatchesPage from '../pages/seed-batches/index.vue'
 import QualityPage from '../pages/quality/index.vue'
 import InventoryUsagePage from '../pages/usage/index.vue'
@@ -37,6 +38,7 @@ const router = createRouter({
     { path: '/sales-orders', component: SalesOrdersPage, meta: { auth: true } },
     { path: '/customers', component: SalesOrdersPage, meta: { auth: true } },
     { path: '/sales-revenue', component: SalesRevenuePage, meta: { auth: true } },
+    { path: '/sales-cost', component: SalesCostPage, meta: { auth: true } },
     { path: '/seed-batches', component: SeedBatchesPage, meta: { auth: true } },
     { path: '/quality-checks', component: QualityPage, meta: { auth: true } },
     { path: '/alerts', component: AlertsPage, meta: { auth: true } },

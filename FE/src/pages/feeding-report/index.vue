@@ -6,6 +6,8 @@ import { loadFarmContext, useFarmContext } from '../../composables/farm-context.
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
 import { formatDate, formatDateTime, toDateInput, startOfDay, endOfDay } from '../../utils/datetime.js'
+import { downloadXlsx } from '../../utils/xlsx.js'
+import { PERIODS, groupByPeriod, periodLabel } from '../../utils/report-period.js'
 
 const farmContext = useFarmContext()
 const loading = ref(true)
@@ -17,6 +19,8 @@ const reportPeriod = ref(null)
 const reportTanks = ref([])
 const emptyReportFilters = () => ({ from: '', to: '', tankId: '' })
 const reportFilters = ref(emptyReportFilters())
+const groupBy = ref('day')
+const periodRows = computed(() => groupByPeriod(feedingReport.value?.daily || [], groupBy.value))
 let reportRequest = 0
 let tankRequest = 0
 let disposed = false
@@ -52,8 +56,14 @@ function formatReportTime(value) {
   return formatDateTime(value)
 }
 
-function formatReportDay(value) {
-  return formatDate(value)
+function exportReport() {
+  const report = feedingReport.value
+  if (!report) return
+  const { from, to } = reportPeriod.value
+  downloadXlsx(`bao-cao-cho-an_${toDateInput(from)}_${toDateInput(to)}.xlsx`, 'Báo cáo cho ăn',
+    { title: 'BÁO CÁO CHO ĂN', notes: [`Khoảng ngày: ${formatDate(from)} - ${formatDate(to)}`, `Phạm vi: ${selectedScope.value}`, `Tổng số lần ghi nhận: ${report.totalFeedings}`] },
+    { title: 'Theo ao/bể', head: ['Mã ao/bể', 'Tên', 'Đơn vị', 'Lượng thực tế', 'Số lần'], rows: report.byTank.map((r) => [r.tankCode, r.tankName, r.unit, Number(r.actualAmount), r.feedingCount]) },
+    { title: `Theo ${PERIODS[groupBy.value].toLowerCase()}`, head: [PERIODS[groupBy.value], 'Đơn vị', 'Lượng thực tế', 'Số lần'], rows: periodRows.value.map((r) => [periodLabel(r.key, groupBy.value), r.unit, r.actualAmount, r.feedingCount]) })
 }
 
 async function loadFeedingTanks() {
@@ -149,7 +159,9 @@ onMounted(loadDashboard)
         <v-progress-linear v-if="reportLoading" indeterminate color="primary" />
         <div v-else-if="reportError" class="notice error-notice">{{ reportError }}</div>
         <template v-else-if="feedingReport">
-          <div class="report-meta">{{ feedingReport.totalFeedings }} lần ghi nhận</div>
+          <div class="report-meta">{{ feedingReport.totalFeedings }} lần ghi nhận
+            <v-btn size="small" variant="outlined" class="ml-3" :disabled="!feedingReport.totalFeedings" @click="exportReport">Xuất Excel</v-btn>
+          </div>
           <div v-if="feedingReport.amountsByUnit.length" class="report-summary">
             <article v-for="item in feedingReport.amountsByUnit" :key="item.unit" class="report-stat">
               <span>Tổng lượng thực tế · {{ item.unit }}</span><strong>{{ formatReportAmount(item.actualAmount) }} {{ item.unit }}</strong>
@@ -169,10 +181,14 @@ onMounted(loadDashboard)
           </div>
 
           <div v-if="feedingReport.daily.length" class="report-block">
-            <h3>Theo ngày</h3>
-            <LocalPages :items="feedingReport.daily || []" v-slot="{ rows: pageRows }">
-<v-table class="mobile-records app-data-table" density="comfortable"><thead><tr><th>Ngày</th><th>Đơn vị</th><th>Thực tế</th><th>Số lần</th></tr></thead>
-              <tbody><tr v-for="row in pageRows" :key="`${row.date}-${row.unit}`"><td data-label="Ngày">{{ formatReportDay(row.date) }}</td><td data-label="Đơn vị">{{ row.unit }}</td><td data-label="Thực tế">{{ formatReportAmount(row.actualAmount) }}</td><td data-label="Số lần">{{ row.feedingCount }}</td></tr></tbody>
+            <h3>Theo {{ PERIODS[groupBy].toLowerCase() }}
+              <v-btn-toggle v-model="groupBy" mandatory density="compact" variant="outlined" divided class="ml-3" aria-label="Gom theo">
+                <v-btn v-for="(label, key) in PERIODS" :key="key" :value="key" size="small">{{ label }}</v-btn>
+              </v-btn-toggle>
+            </h3>
+            <LocalPages :items="periodRows" v-slot="{ rows: pageRows }">
+<v-table class="mobile-records app-data-table" density="comfortable"><thead><tr><th>{{ PERIODS[groupBy] }}</th><th>Đơn vị</th><th>Thực tế</th><th>Số lần</th></tr></thead>
+              <tbody><tr v-for="row in pageRows" :key="`${row.key}-${row.unit}`"><td :data-label="PERIODS[groupBy]">{{ periodLabel(row.key, groupBy) }}</td><td data-label="Đơn vị">{{ row.unit }}</td><td data-label="Thực tế">{{ formatReportAmount(row.actualAmount) }}</td><td data-label="Số lần">{{ row.feedingCount }}</td></tr></tbody>
             </v-table>
 </LocalPages>
           </div>

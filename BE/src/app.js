@@ -17,6 +17,7 @@ import { waterParameterLogRouter } from './routes/care/water-parameter-log/index
 import { environmentThresholdRouter } from './routes/environment/environment-threshold/index.js'
 import { treatmentLogRouter } from './routes/care/treatment-log/index.js'
 import { inventoryTransactionRouter } from './routes/inventory/inventory-transaction/index.js'
+import { costReportRouter } from './routes/inventory/cost-report/index.js'
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js'
 import { rejectUnsafeInput } from './middlewares/input-guard.middleware.js'
 
@@ -41,6 +42,7 @@ app.use('/api/farms/:farmId/environment-thresholds', environmentThresholdRouter)
 app.use('/api/farms/:farmId/treatment-logs', treatmentLogRouter)
 app.use('/api/farms/:farmId/inventory-supplies', inventorySupplyRouter)
 app.use('/api/farms/:farmId/inventory-transactions', inventoryTransactionRouter)
+app.use('/api/farms/:farmId/inventory-reports', costReportRouter)
 app.use('/api/farms/:farmId/reports', feedingReportRouter)
 app.use('/api/farms/:farmId/dashboard', dashboardRouter)
 app.use('/api/farms', farmRouter)

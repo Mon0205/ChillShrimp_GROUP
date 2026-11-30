@@ -21,6 +21,7 @@ const canViewRevenue = computed(() => ['OWNER', 'FARM_MANAGER'].includes(role.va
       <v-tab value="/sales-orders" to="/sales-orders">Bán giống</v-tab>
       <v-tab value="/customers" to="/customers">Khách hàng</v-tab>
       <v-tab v-if="canViewRevenue" value="/sales-revenue" to="/sales-revenue">Doanh thu</v-tab>
+      <v-tab v-if="canViewRevenue" value="/sales-cost" to="/sales-cost">Chi phí</v-tab>
     </template>
   </v-tabs>
 </template>
