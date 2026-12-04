@@ -2,6 +2,7 @@
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import AppShell from '../../components/shell/index.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { loadFarmContext, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
@@ -10,6 +11,8 @@ import { downloadXlsx } from '../../utils/xlsx.js'
 import { PERIODS, groupByPeriod, periodLabel } from '../../utils/report-period.js'
 
 const farmContext = useFarmContext()
+const route = useRoute()
+const router = useRouter()
 const loading = ref(true)
 const error = ref('')
 const reportLoading = ref(false)
@@ -108,8 +111,19 @@ function applyReportFilters() {
   return loadFeedingReport({ from: reportDate(from), to: reportDate(to, true), tankId })
 }
 
+// A range handed over by a link (e.g. the dashboard's feeding tile). It is used once, for the first load.
+let linkedRange = (() => {
+  const { from, to } = route.query
+  const valid = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && toDateInput(startOfDay(day)) === day
+  return valid(from) && valid(to) && from <= to ? { from, to } : null
+})()
+
 function loadFarmReport() {
-  return Promise.all([loadFeedingTanks(), loadFeedingReport(currentWeek())])
+  const range = linkedRange
+  linkedRange = null
+  if (range) reportFilters.value = { ...emptyReportFilters(), ...range }
+  const report = range ? loadFeedingReport({ from: startOfDay(range.from), to: endOfDay(range.to), tankId: '' }) : loadFeedingReport(currentWeek())
+  return Promise.all([loadFeedingTanks(), report])
 }
 
 async function loadDashboard() {
@@ -124,6 +138,8 @@ async function loadDashboard() {
 }
 
 watch([() => farmContext.farmId, () => selectedFarm.value?.role, () => selectedFarm.value?.area?.id], () => {
+  linkedRange = null
+  if (route.query.from || route.query.to) router.replace({ query: {} })
   reportRequest++
   reportFilters.value = emptyReportFilters()
   feedingReport.value = null

@@ -51,3 +51,9 @@ export function toDateTimeInput(value = new Date()) {
 export const fromDateTimeInput = (text) => new Date(`${text}${OFFSET}`)
 export const startOfDay = (day) => new Date(`${day}T00:00:00${OFFSET}`)
 export const endOfDay = (day) => new Date(`${day}T23:59:59.999${OFFSET}`)
+
+// The last `days` days, today included, as two date-input values in Vietnam time.
+export function recentDays(days) {
+  const to = toDateInput()
+  return { from: toDateInput(new Date(startOfDay(to).getTime() - (days - 1) * 86400000)), to }
+}

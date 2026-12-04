@@ -25,9 +25,10 @@ const rows = ref([]), total = ref(0), page = ref(1), pageSize = ref(10), search 
 const loading = ref(false), saving = ref(false), error = ref(''), actionError = ref('')
 const detail = ref(null), detailLoading = ref(false), detailOpen = ref(false), editor = ref(false), customerEditor = ref(false)
 const form = ref({}), customerForm = ref({}), deliveryRows = ref({}), payment = ref({ amount: '', method: 'cash' }), deliveryNotes = ref(''), paymentNotes = ref(''), reason = ref('')
-const customerOptions = ref([]), batchOptions = ref([]), customerSearch = ref(''), batchSearch = ref(''), optionError = ref('')
+const customerOptions = ref([]), batchOptions = ref([]), customerSearch = ref(''), batchSearch = ref(''), customerError = ref(''), batchError = ref('')
 const customerOptionsLoading = ref(false), batchOptionsLoading = ref(false)
 const optionsLoading = computed(() => editorStep.value === 1 ? customerOptionsLoading.value : batchOptionsLoading.value)
+const optionError = computed(() => editorStep.value === 1 ? customerError.value : batchError.value)
 const knownBatches = ref([]), knownCustomers = ref([])
 const selectedBatchOptions = computed(() => [...batchOptions.value, ...knownBatches.value.filter(b => form.value.items?.some(i => i.batchId === b.id) && !batchOptions.value.some(i => i.id === b.id))])
 const selectedCustomerOptions = computed(() => [...customerOptions.value, ...knownCustomers.value.filter(c => c.id === form.value.customerId && !customerOptions.value.some(i => i.id === c.id))])
@@ -111,11 +112,11 @@ async function loadList() {
  } catch (err) { if (!current.signal.aborted) { error.value = err.message; rows.value = []; total.value = 0 } }
  finally { if (!current.signal.aborted) loading.value = false }
 }
-async function loadOptions(resource, query, page, items, known, total, loadingOptions) {
+async function loadOptions(resource, query, page, items, known, total, loadingOptions, errorRef) {
  optionControllers[resource]?.abort()
  if (!canView.value || !editor.value) { loadingOptions.value = false; return }
  const current = optionControllers[resource] = new AbortController()
- loadingOptions.value = true; optionError.value = ''
+ loadingOptions.value = true; errorRef.value = ''
  try {
   const params = new URLSearchParams({ q: query, page: String(page), limit: '25' })
   const result = await api(`${root()}/${resource}?${params}`, { signal: current.signal })
@@ -123,7 +124,7 @@ async function loadOptions(resource, query, page, items, known, total, loadingOp
   items.value = result.data.items
   total.value = result.data.pagination.total
   known.value = [...new Map([...known.value, ...items.value].map(item => [item.id, item])).values()]
- } catch (err) { if (!current.signal.aborted) optionError.value = err.message }
+ } catch (err) { if (!current.signal.aborted) errorRef.value = err.message }
  finally { if (!current.signal.aborted) loadingOptions.value = false }
 }
 async function openDetail(id) {
@@ -215,7 +216,7 @@ function clearScope() {
  Object.values(optionControllers).forEach(controller => controller.abort())
  rows.value = []; total.value = 0; detail.value = null; detailOpen.value = false; editor.value = false; customerEditor.value = false
  customerOptions.value = []; batchOptions.value = []; knownBatches.value = []; knownCustomers.value = []; form.value = {}; customerForm.value = {}; deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; attempts = {}
- editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; customerOptionsLoading.value = false; batchOptionsLoading.value = false; error.value = ''; actionError.value = ''; optionError.value = ''; search.value = ''; status.value = customersMode.value ? '' : queryStatus(); dueOnly.value = !customersMode.value && queryDue(); page.value = 1
+ editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; customerOptionsLoading.value = false; batchOptionsLoading.value = false; error.value = ''; actionError.value = ''; customerError.value = ''; batchError.value = ''; search.value = ''; status.value = customersMode.value ? '' : queryStatus(); dueOnly.value = !customersMode.value && queryDue(); page.value = 1
 }
 const listScope = [() => context.farmId, () => role.value, () => context.farms.find(f => f.id === context.farmId)?.area?.id, () => auth.user?.id, () => route.path]
 watch(listScope, clearScope, { flush: 'sync' })
@@ -239,12 +240,11 @@ watch(() => [route.query.status, route.query.payment], () => {
 })
 watch(customerSearch, () => { customerPage.value = 1 }, { flush: 'sync' })
 watch(batchSearch, () => { batchPage.value = 1 }, { flush: 'sync' })
-watch([editor, customerSearch, customerPage], () => {
- loadOptions('customers', customerSearch.value, customerPage.value, customerOptions, knownCustomers, customerTotal, customerOptionsLoading)
-})
-watch([editor, batchSearch, batchPage], () => {
- loadOptions('sales-orders/batches', batchSearch.value, batchPage.value, batchOptions, knownBatches, batchTotal, batchOptionsLoading)
-})
+const reloadCustomers = () => loadOptions('customers', customerSearch.value, customerPage.value, customerOptions, knownCustomers, customerTotal, customerOptionsLoading, customerError)
+const reloadBatches = () => loadOptions('sales-orders/batches', batchSearch.value, batchPage.value, batchOptions, knownBatches, batchTotal, batchOptionsLoading, batchError)
+const reloadOptions = () => editorStep.value === 1 ? reloadCustomers() : reloadBatches()
+watch([editor, customerSearch, customerPage], reloadCustomers)
+watch([editor, batchSearch, batchPage], reloadBatches)
 onBeforeUnmount(() => {
  listController?.abort(); detailController?.abort(); actionController?.abort()
  Object.values(optionControllers).forEach(controller => controller.abort())
@@ -290,7 +290,7 @@ onBeforeUnmount(() => {
    <v-dialog v-model="editor" max-width="960" :persistent="saving" scrollable><v-card class="operation-dialog">
     <div class="dialog-heading"><div><span class="eyebrow">ĐƠN BÁN GIỐNG</span><h2>{{ form.id ? 'Chỉnh sửa đơn nháp' : 'Tạo đơn bán giống' }}</h2><p>Người lập đơn là người phụ trách đơn hàng.</p></div><v-btn icon="mdi-close" variant="text" aria-label="Đóng form đơn bán giống" :disabled="saving" @click="editor = false" /></div>
     <v-card-text><ol class="wizard-steps" aria-label="Các bước lập đơn"><li v-for="(title,index) in ['Khách hàng','Chọn giống','Kiểm tra']" :key="title" :class="{active: editorStep === index + 1, done: editorStep > index + 1}" :aria-current="editorStep === index + 1 ? 'step' : undefined"><span>{{ index + 1 }}</span>{{ title }}</li></ol>
-     <v-alert v-if="optionError" type="error" variant="tonal" class="mb-4">{{ optionError }}<v-btn variant="text" @click="loadOptions">Thử lại</v-btn></v-alert>
+     <v-alert v-if="optionError" type="error" variant="tonal" class="mb-4">{{ optionError }}<v-btn variant="text" @click="reloadOptions">Thử lại</v-btn></v-alert>
      <v-form id="order-form" @submit.prevent="singleFlight(editorStep < 3 ? advanceEditor : saveDraft)">
       <section v-if="editorStep === 1" aria-label="Thông tin khách hàng của đơn"><h3 class="form-section-title">Thông tin khách hàng &amp; giao giống</h3><SearchAutocomplete v-model="customerSearch" v-model:selected="form.customerId" placeholder="Tìm khách hàng theo tên / điện thoại" label="Khách hàng *" :items="selectedCustomerOptions" item-title="name" item-value="id" :loading="optionsLoading" :disabled="saving" /><Pagination v-model:page="customerPage" :page-size="25" :sizes="[25]" :total="customerTotal" :loading="optionsLoading" /><div class="customer-preview" v-if="selectedCustomer"><v-icon icon="mdi-account-outline" /><div><strong>{{ selectedCustomer.name }}</strong><p>{{ selectedCustomer.phone || 'Chưa có số điện thoại' }} · {{ selectedCustomer.address || 'Chưa có địa chỉ' }}</p></div></div><v-text-field v-model="form.expectedDeliveryDate" type="date" label="Ngày dự kiến giao" :disabled="saving" class="mt-5" /><v-textarea v-model="form.notes" label="Ghi chú đơn hàng" rows="2" maxlength="4000" :disabled="saving" /></section>
       <section v-else-if="editorStep === 2" aria-label="Các lô giống trong đơn"><h3 class="form-section-title">Chọn lô giống &amp; số lượng</h3><SearchAutocomplete v-model="batchSearch" aria-label="Tìm lô sẵn sàng bán theo mã" placeholder="Tìm lô sẵn sàng bán theo mã" :disabled="saving" /><v-alert type="info" variant="tonal" density="compact" class="mb-5">Lượng khả dụng chưa trừ các đơn nháp. Máy chủ kiểm tra và giữ lượng khi xác nhận đơn.</v-alert><article v-for="(item,index) in form.items" :key="index" class="draft-item"><div class="draft-item-heading"><strong>Lô giống {{ index + 1 }}</strong><v-btn variant="text" color="error" size="small" :disabled="saving || form.items.length === 1" :aria-label="`Xóa dòng ${index + 1}`" @click="form.items.splice(index,1)">Xóa dòng</v-btn></div><v-select v-model="item.batchId" :label="`Lô giống ${index + 1} *`" :items="selectedBatchOptions" item-value="id" :item-title="b => `${b.batchCode} · ${b.tank?.name || ''}${b.availableQuantity != null ? ' · Khả dụng: ' + quantity(b.availableQuantity) : ''}`" :disabled="saving" /><div class="form-grid"><v-text-field v-model="item.quantity" label="Số lượng (con) *" inputmode="numeric" :disabled="saving" /><v-text-field v-model="item.unitPrice" label="Đơn giá (đ) *" inputmode="decimal" :disabled="saving" /></div><div class="line-total">Thành tiền <strong>{{ money(lineAmount(item)) }}</strong></div></article><Pagination v-model:page="batchPage" :page-size="25" :sizes="[25]" :total="batchTotal" :loading="optionsLoading" /><v-btn variant="outlined" prepend-icon="mdi-plus" :disabled="saving || form.items.length >= 100" @click="form.items.push({batchId:'',quantity:'',unitPrice:''})">Thêm lô giống</v-btn></section>

@@ -1,5 +1,5 @@
 <script setup>
-import { formatTime } from '../../utils/datetime.js'
+import { endOfDay, formatTime, recentDays, startOfDay } from '../../utils/datetime.js'
 import AppShell from '../../components/shell/index.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -31,6 +31,8 @@ const summary = ref(null)
 const summaryLoading = ref(false)
 const summaryError = ref('')
 const feeding = ref(null)
+const feedingRange = ref(null)
+const feedingReportLink = computed(() => feedingRange.value ? `/feeding-report?from=${feedingRange.value.from}&to=${feedingRange.value.to}` : '/feeding-report')
 const feedingError = ref('')
 let summaryController = null
 let feedingController = null
@@ -88,7 +90,7 @@ const productionTiles = computed(() => {
     value: feedingTotals.value ? feedingTotals.value.units : feedingError.value ? 'Không tải được' : 'Đang tải…',
     sub: feedingTotals.value ? `${count(feedingTotals.value.feedings)} lần · ${count(feedingTotals.value.tanks)} ao/bể · Xem báo cáo →` : '',
     accent: '#1d6fb8',
-    to: '/feeding-report',
+    to: feedingReportLink.value,
   })
   return tiles
 })
@@ -118,12 +120,9 @@ async function loadFeeding() {
   if (!farmContext.farmId || !isManagement.value) return
   const controller = new AbortController()
   feedingController = controller
-  const to = new Date()
-  const from = new Date(to)
-  from.setDate(from.getDate() - 29)
-  from.setHours(0, 0, 0, 0)
+  const range = feedingRange.value = recentDays(30)
   try {
-    const params = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })
+    const params = new URLSearchParams({ from: startOfDay(range.from).toISOString(), to: endOfDay(range.to).toISOString() })
     const result = await api(`/farms/${encodeURIComponent(farmContext.farmId)}/reports/feeding?${params}`, { signal: controller.signal })
     if (feedingController === controller) feeding.value = result.data
   } catch (err) {
@@ -207,7 +206,7 @@ onBeforeUnmount(() => { summaryController?.abort(); feedingController?.abort() }
             <StatTile label="Ao/bể đang nuôi" :value="count(stats.production.tanks.active)" :suffix="`/ ${count(stats.production.tanks.total)}`" :sub="stats.production.tanks.total > stats.production.tanks.active ? `${count(stats.production.tanks.total - stats.production.tanks.active)} ao/bể trống${emptyTankNames.length ? ` (${emptyTankNames.slice(0, 3).join(', ')})` : ''}` : 'Không có ao/bể trống'" />
             <StatTile label="Lô đang ương" :value="`${count(stats.activeBatches.count)} lô`" :sub="`${count(stats.activeBatches.estimatedQuantity)} con (ước tính)`" />
             <StatTile label="Tiến độ hôm nay" :value="`${stats.progress.fed}/${stats.progress.tanks}`" suffix="ao đã cho ăn" :sub="`${stats.progress.waterChecked}/${stats.progress.tanks} ao đã đo nước trong 24 giờ`" accent="#1d6fb8" />
-            <StatTile label="Thức ăn 30 ngày qua" :value="feedingTotals ? feedingTotals.units : feedingError ? 'Không tải được' : 'Đang tải…'" :sub="feedingTotals ? `${count(feedingTotals.feedings)} lần · ${count(feedingTotals.tanks)} ao/bể · Xem báo cáo →` : ''" accent="#1d6fb8" to="/feeding-report" />
+            <StatTile label="Thức ăn 30 ngày qua" :value="feedingTotals ? feedingTotals.units : feedingError ? 'Không tải được' : 'Đang tải…'" :sub="feedingTotals ? `${count(feedingTotals.feedings)} lần · ${count(feedingTotals.tanks)} ao/bể · Xem báo cáo →` : ''" accent="#1d6fb8" :to="feedingReportLink" />
           </div>
         </section>
         <TankTodayTable title="Ao/bể trong khu hôm nay" :rows="stats.tankRows" responsible />
