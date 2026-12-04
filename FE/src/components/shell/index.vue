@@ -25,6 +25,9 @@ const canViewSeedSuppliers = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANA
 const canViewSeedBatches = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
 const canViewCareLogs = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
 const canViewInventory = computed(() => ['OWNER', 'FARM_MANAGER', 'WAREHOUSE_STAFF', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
+// Warehouse staff have no dashboard; technicians and warehouse staff may not see the member list.
+const canViewDashboard = computed(() => role.value !== 'WAREHOUSE_STAFF')
+const canViewUsers = computed(() => !['TECHNICIAN', 'WAREHOUSE_STAFF'].includes(role.value))
 const canViewFeedingReport = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
 
 onMounted(async () => {
@@ -59,7 +62,7 @@ async function signOut() {
 </script>
 
 <template>
-  <v-layout class="app-shell" :class="{ 'workspace-ponds': route.path === '/ponds-tanks', 'workspace-ledger': ['/inventory-supplies','/inventory-usage','/inventory-requests','/sales-orders','/customers','/seed-suppliers','/users','/farms'].includes(route.path), 'workspace-care': route.path === '/care-logs', 'workspace-production': route.path === '/seed-batches', 'workspace-quality': route.path === '/quality-checks', 'workspace-report': route.path === '/feeding-report', 'workspace-profile': route.path === '/profile' }">
+  <v-layout class="app-shell" :class="{ 'workspace-ponds': route.path === '/ponds-tanks', 'workspace-ledger': ['/inventory-supplies','/inventory-usage','/inventory-requests','/sales-orders','/customers','/sales-revenue','/sales-cost','/seed-suppliers','/users','/farms'].includes(route.path), 'workspace-care': route.path === '/care-logs', 'workspace-production': route.path === '/seed-batches', 'workspace-quality': route.path === '/quality-checks', 'workspace-report': route.path === '/feeding-report', 'workspace-profile': route.path === '/profile' }">
     <v-app-bar height="66" elevation="0" border="b" class="workspace-topbar">
       <v-app-bar-nav-icon v-if="mobile" class="navbar-toggle" aria-label="Mở điều hướng" @click="drawer = !drawer" />
       <router-link class="navbar-brand" to="/dashboard" aria-label="ChillShrimp Dashboard"><span class="navbar-brand-mark"><img src="../../assets/login/logo.svg" alt="" width="32" height="32" /></span><span class="navbar-brand-copy">Chill<span>Shrimp</span></span></router-link>
@@ -124,17 +127,17 @@ async function signOut() {
       :close-delay="160"
     >
       <v-list nav class="sidebar-links pa-3" aria-label="Điều hướng chính">
-        <v-list-item to="/dashboard" prepend-icon="mdi-view-dashboard-outline" title="Dashboard" rounded="lg" @click="closeMobileDrawer" />
+        <v-list-item v-if="canViewDashboard" to="/dashboard" prepend-icon="mdi-view-dashboard-outline" title="Dashboard" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item to="/ponds-tanks" prepend-icon="mdi-fishbowl-outline" title="Khu vực & bể nuôi" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewSeedBatches" to="/seed-batches" prepend-icon="mdi-view-column-outline" title="Giai đoạn lô giống" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewCareLogs" to="/care-logs" prepend-icon="mdi-notebook-outline" title="Nhật kí chăm sóc" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewSeedBatches" to="/quality-checks" prepend-icon="mdi-flask-outline" title="Kiểm tra AI" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewInventory" to="/inventory-supplies" :active="['/inventory-supplies', '/inventory-requests', '/inventory-usage'].includes(route.path)" prepend-icon="mdi-archive-outline" title="Kho vật tư" rounded="lg" @click="closeMobileDrawer" />
-        <v-list-item v-if="canViewSeedSuppliers" to="/sales-orders" :active="['/sales-orders', '/customers'].includes(route.path)" prepend-icon="mdi-cart-outline" title="Khách hàng & đơn hàng" rounded="lg" @click="closeMobileDrawer" />
+        <v-list-item v-if="canViewSeedSuppliers" to="/sales-orders" :active="['/sales-orders', '/customers', '/sales-revenue', '/sales-cost'].includes(route.path)" prepend-icon="mdi-cart-outline" title="Khách hàng & đơn hàng" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewSeedSuppliers" to="/seed-suppliers" prepend-icon="mdi-truck-outline" title="Nhà cung cấp giống" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewFeedingReport" to="/feeding-report" prepend-icon="mdi-chart-bar" title="Báo cáo cho ăn" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item to="/farms" prepend-icon="mdi-home-city-outline" title="Trang trại" rounded="lg" @click="closeMobileDrawer" />
-        <v-list-item to="/users" prepend-icon="mdi-account-group-outline" title="Thành viên" rounded="lg" @click="closeMobileDrawer" />
+        <v-list-item v-if="canViewUsers" to="/users" prepend-icon="mdi-account-group-outline" title="Thành viên" rounded="lg" @click="closeMobileDrawer" />
       </v-list>
       <template #append>
         <v-menu location="top start" :offset="10">

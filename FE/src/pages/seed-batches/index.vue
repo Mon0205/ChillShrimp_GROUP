@@ -7,6 +7,7 @@ import Form from './components/BatchForm.vue'
 import Details from './components/BatchDetails.vue'
 import Inspection from './components/BatchInspection.vue'
 import { useSeedBatches } from './composables/useSeedBatches.js'
+import { useRoute, useRouter } from 'vue-router'
 
 const model = useSeedBatches({ groupByStage: true })
 const { farms, batches, loading, listLoading, error, search, statusFilter, farmId, selectedFarm, role, canView, canManage, isTechnician, statusOptions, statusNames, speciesNames, transitions, formatDate, formatQuantity, openInspectionUpload, loadPage, openCreate, openEdit, openDetails, openStatus, statusSaving, statusDialog, selectedBatch, nextStatus, saveStatus, } = model
@@ -38,6 +39,19 @@ const stageGroups = computed(() => stageFilter.value === null
 const visibleBatchCount = computed(() => stageGroups.value.reduce((total, group) => total + group.batches.length, 0))
 const hasFilters = computed(() => Boolean(search.value || statusFilter.value || stageFilter.value !== null))
 const canEdit = batch => (canManage.value || isTechnician.value) && !['sold', 'cancelled', 'failed'].includes(batch.status)
+
+// "?batchId=" opens that lot's details (links from the revenue report); closing the dialog clears it.
+const route = useRoute()
+const router = useRouter()
+watch([() => route.query.batchId, farmId, canView], ([batchId]) => {
+  if (batchId && farmId.value && canView.value) model.openDetailsById(String(batchId))
+}, { immediate: true })
+watch(model.detailDialog, (open) => {
+  if (!open && route.query.batchId) {
+    const { batchId: _batchId, ...query } = route.query
+    router.replace({ query })
+  }
+})
 </script>
 
 <template>

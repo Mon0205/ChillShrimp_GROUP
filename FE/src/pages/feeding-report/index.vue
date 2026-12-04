@@ -2,11 +2,17 @@
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import AppShell from '../../components/shell/index.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { loadFarmContext, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
+import { formatDate, formatDateTime, toDateInput, startOfDay, endOfDay } from '../../utils/datetime.js'
+import { downloadXlsx } from '../../utils/xlsx.js'
+import { PERIODS, groupByPeriod, periodLabel } from '../../utils/report-period.js'
 
 const farmContext = useFarmContext()
+const route = useRoute()
+const router = useRouter()
 const loading = ref(true)
 const error = ref('')
 const reportLoading = ref(false)
@@ -16,6 +22,8 @@ const reportPeriod = ref(null)
 const reportTanks = ref([])
 const emptyReportFilters = () => ({ from: '', to: '', tankId: '' })
 const reportFilters = ref(emptyReportFilters())
+const groupBy = ref('day')
+const periodRows = computed(() => groupByPeriod(feedingReport.value?.daily || [], groupBy.value))
 let reportRequest = 0
 let tankRequest = 0
 let disposed = false
@@ -25,25 +33,22 @@ const selectedFarm = computed(() => farms.value.find((farm) => farm.id === farmC
 const canViewFeedingReport = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(selectedFarm.value?.role))
 const selectedScope = computed(() => ['OWNER', 'FARM_MANAGER'].includes(selectedFarm.value?.role) ? 'Toàn trại' : selectedFarm.value?.area?.name || 'Khu vực được gán')
 
-function reportDate(value, endOfDay = false) {
-  return new Date(`${value}T${endOfDay ? '23:59:59.999' : '00:00:00'}`)
+function reportDate(value, isEnd = false) {
+  return isEnd ? endOfDay(value) : startOfDay(value)
 }
 
+// Monday to Sunday of the current week in Vietnam, whatever the device's time zone.
 function currentWeek() {
-  const from = new Date()
-  from.setDate(from.getDate() - (from.getDay() + 6) % 7)
-  from.setHours(0, 0, 0, 0)
-  const to = new Date(from)
-  to.setDate(to.getDate() + 6)
-  to.setHours(23, 59, 59, 999)
-  return { from, to, weekly: true }
+  const noon = Date.parse(`${toDateInput()}T12:00:00Z`)
+  const monday = noon - ((new Date(noon).getUTCDay() + 6) % 7) * 86400000
+  const day = (time) => new Date(time).toISOString().slice(0, 10)
+  return { from: startOfDay(day(monday)), to: endOfDay(day(monday + 6 * 86400000)), weekly: true }
 }
 
 const reportPeriodLabel = computed(() => {
   if (!reportPeriod.value) return ''
   const { from, to, weekly } = reportPeriod.value
-  const format = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short' })
-  return `${weekly ? 'Tuần này' : 'Khoảng ngày đã chọn'} · ${format.format(from)} – ${format.format(to)}`
+  return `${weekly ? 'Tuần này' : 'Khoảng ngày đã chọn'} · ${formatDate(from)} – ${formatDate(to)}`
 })
 
 function formatReportAmount(value, digits = 3) {
@@ -51,12 +56,17 @@ function formatReportAmount(value, digits = 3) {
 }
 
 function formatReportTime(value) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(date)
+  return formatDateTime(value)
 }
 
-function formatReportDay(value) {
-  return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit' }).format(new Date(`${value}T12:00:00`))
+function exportReport() {
+  const report = feedingReport.value
+  if (!report) return
+  const { from, to } = reportPeriod.value
+  downloadXlsx(`bao-cao-cho-an_${toDateInput(from)}_${toDateInput(to)}.xlsx`, 'Báo cáo cho ăn',
+    { title: 'BÁO CÁO CHO ĂN', notes: [`Khoảng ngày: ${formatDate(from)} - ${formatDate(to)}`, `Phạm vi: ${selectedScope.value}`, `Tổng số lần ghi nhận: ${report.totalFeedings}`] },
+    { title: 'Theo ao/bể', head: ['Mã ao/bể', 'Tên', 'Đơn vị', 'Lượng thực tế', 'Số lần'], rows: report.byTank.map((r) => [r.tankCode, r.tankName, r.unit, Number(r.actualAmount), r.feedingCount]) },
+    { title: `Theo ${PERIODS[groupBy.value].toLowerCase()}`, head: [PERIODS[groupBy.value], 'Đơn vị', 'Lượng thực tế', 'Số lần'], rows: periodRows.value.map((r) => [periodLabel(r.key, groupBy.value), r.unit, r.actualAmount, r.feedingCount]) })
 }
 
 async function loadFeedingTanks() {
@@ -101,8 +111,19 @@ function applyReportFilters() {
   return loadFeedingReport({ from: reportDate(from), to: reportDate(to, true), tankId })
 }
 
+// A range handed over by a link (e.g. the dashboard's feeding tile). It is used once, for the first load.
+let linkedRange = (() => {
+  const { from, to } = route.query
+  const valid = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && toDateInput(startOfDay(day)) === day
+  return valid(from) && valid(to) && from <= to ? { from, to } : null
+})()
+
 function loadFarmReport() {
-  return Promise.all([loadFeedingTanks(), loadFeedingReport(currentWeek())])
+  const range = linkedRange
+  linkedRange = null
+  if (range) reportFilters.value = { ...emptyReportFilters(), ...range }
+  const report = range ? loadFeedingReport({ from: startOfDay(range.from), to: endOfDay(range.to), tankId: '' }) : loadFeedingReport(currentWeek())
+  return Promise.all([loadFeedingTanks(), report])
 }
 
 async function loadDashboard() {
@@ -117,6 +138,8 @@ async function loadDashboard() {
 }
 
 watch([() => farmContext.farmId, () => selectedFarm.value?.role, () => selectedFarm.value?.area?.id], () => {
+  linkedRange = null
+  if (route.query.from || route.query.to) router.replace({ query: {} })
   reportRequest++
   reportFilters.value = emptyReportFilters()
   feedingReport.value = null
@@ -152,7 +175,9 @@ onMounted(loadDashboard)
         <v-progress-linear v-if="reportLoading" indeterminate color="primary" />
         <div v-else-if="reportError" class="notice error-notice">{{ reportError }}</div>
         <template v-else-if="feedingReport">
-          <div class="report-meta">{{ feedingReport.totalFeedings }} lần ghi nhận</div>
+          <div class="report-meta">{{ feedingReport.totalFeedings }} lần ghi nhận
+            <v-btn size="small" variant="outlined" class="ml-3" :disabled="!feedingReport.totalFeedings" @click="exportReport">Xuất Excel</v-btn>
+          </div>
           <div v-if="feedingReport.amountsByUnit.length" class="report-summary">
             <article v-for="item in feedingReport.amountsByUnit" :key="item.unit" class="report-stat">
               <span>Tổng lượng thực tế · {{ item.unit }}</span><strong>{{ formatReportAmount(item.actualAmount) }} {{ item.unit }}</strong>
@@ -172,10 +197,14 @@ onMounted(loadDashboard)
           </div>
 
           <div v-if="feedingReport.daily.length" class="report-block">
-            <h3>Theo ngày</h3>
-            <LocalPages :items="feedingReport.daily || []" v-slot="{ rows: pageRows }">
-<v-table class="mobile-records app-data-table" density="comfortable"><thead><tr><th>Ngày</th><th>Đơn vị</th><th>Thực tế</th><th>Số lần</th></tr></thead>
-              <tbody><tr v-for="row in pageRows" :key="`${row.date}-${row.unit}`"><td data-label="Ngày">{{ formatReportDay(row.date) }}</td><td data-label="Đơn vị">{{ row.unit }}</td><td data-label="Thực tế">{{ formatReportAmount(row.actualAmount) }}</td><td data-label="Số lần">{{ row.feedingCount }}</td></tr></tbody>
+            <h3>Theo {{ PERIODS[groupBy].toLowerCase() }}
+              <v-btn-toggle v-model="groupBy" mandatory density="compact" variant="outlined" divided class="ml-3" aria-label="Gom theo">
+                <v-btn v-for="(label, key) in PERIODS" :key="key" :value="key" size="small">{{ label }}</v-btn>
+              </v-btn-toggle>
+            </h3>
+            <LocalPages :items="periodRows" v-slot="{ rows: pageRows }">
+<v-table class="mobile-records app-data-table" density="comfortable"><thead><tr><th>{{ PERIODS[groupBy] }}</th><th>Đơn vị</th><th>Thực tế</th><th>Số lần</th></tr></thead>
+              <tbody><tr v-for="row in pageRows" :key="`${row.key}-${row.unit}`"><td :data-label="PERIODS[groupBy]">{{ periodLabel(row.key, groupBy) }}</td><td data-label="Đơn vị">{{ row.unit }}</td><td data-label="Thực tế">{{ formatReportAmount(row.actualAmount) }}</td><td data-label="Số lần">{{ row.feedingCount }}</td></tr></tbody>
             </v-table>
 </LocalPages>
           </div>

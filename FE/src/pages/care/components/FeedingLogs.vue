@@ -1,4 +1,6 @@
 <script setup>
+import { formatDateTime, toDateTimeInput, fromDateTimeInput, startOfDay, endOfDay } from '../../../utils/datetime.js'
+import { singleFlight } from '../../../utils/single-flight.js'
 import Pagination from '../../../components/pagination/index.vue'
 import DateRange from './DateRange.vue'
 import LoadingIndicator from '../../../components/loading/index.vue'
@@ -41,7 +43,7 @@ function emptyForm() {
   return {
     tankId: '', supplyId: '', feedName: '', amount: '', unit: 'kg',
     feedCheckStatus: '',
-    feedingTime: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16), notes: '',
+    feedingTime: toDateTimeInput(), notes: '',
   }
 }
 
@@ -53,10 +55,6 @@ function formatAmount(value, maximumFractionDigits = 3) {
   return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits })
 }
 
-function formatDateTime(value) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(date)
-}
 
 function statusLabel(value) {
   return ({ consumed: 'Đã ăn hết', leftover: 'Còn thức ăn', not_checked: 'Chưa kiểm tra' })[value] || '—'
@@ -93,8 +91,8 @@ function selectFeedSupply(supplyId) {
 function buildQuery() {
   const params = new URLSearchParams({ page: String(page.value), limit: String(pageSize.value) })
   if (filters.value.tankId) params.set('tankId', filters.value.tankId)
-  if (filters.value.from) params.set('from', new Date(`${filters.value.from}T00:00:00`).toISOString())
-  if (filters.value.to) params.set('to', new Date(`${filters.value.to}T23:59:59.999`).toISOString())
+  if (filters.value.from) params.set('from', startOfDay(filters.value.from).toISOString())
+  if (filters.value.to) params.set('to', endOfDay(filters.value.to).toISOString())
   return params.toString()
 }
 
@@ -148,7 +146,7 @@ async function saveLog() {
       supplyId: form.value.supplyId || null,
       feedName: feedSupplies.value.find((item) => item.id === form.value.supplyId)?.name || form.value.feedName,
       amount: Number(form.value.amount),
-      feedingTime: new Date(form.value.feedingTime).toISOString(),
+      feedingTime: fromDateTimeInput(form.value.feedingTime).toISOString(),
       notes: form.value.notes.trim() || null,
     }
     await api(farmUrl('/feeding-logs'), { method: 'POST', body: JSON.stringify(payload) })
@@ -228,7 +226,7 @@ watch(pageSize, () => { if (page.value === 1) loadLogs(); else page.value = 1 })
           <v-card-title>Ghi nhận lần cho ăn</v-card-title>
           <v-card-text>
             <p v-if="!tanks.length" class="mb-4 text-body-2">Chưa có ao/bể đang ương để ghi cho ăn. Vào trang Ao/bể để kiểm tra trạng thái ao/bể của trại này.</p>
-            <v-form ref="formRef" @submit.prevent="saveLog">
+            <v-form ref="formRef" @submit.prevent="singleFlight(saveLog, $event)">
               <div class="form-grid">
                 <v-select v-model="form.tankId" :items="tanks" item-title="name" item-value="id" label="Ao/bể *" :rules="[requiredRule('Ao/bể')]" />
                 <v-text-field v-model="form.feedingTime" type="datetime-local" label="Thời gian *" :rules="[requiredRule('Thời gian')]" />

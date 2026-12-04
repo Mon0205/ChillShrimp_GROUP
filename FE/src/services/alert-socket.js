@@ -16,7 +16,8 @@ export function setAlertSocketUser(nextUserId) {
 
   const origin = new URL(baseUrl, window.location.origin).origin
   const current = socket = io(origin, {
-    transports: ['websocket'],
+    // Long-polling first, then upgrade: Vercel rewrites proxy plain HTTP but not the WebSocket upgrade.
+    transports: ['polling', 'websocket'],
     withCredentials: true,
     autoConnect: false,
   })
