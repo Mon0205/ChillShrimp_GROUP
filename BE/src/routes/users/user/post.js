@@ -1,5 +1,6 @@
 import { createInvitation, acceptInvitation, changePassword, requestPasswordOtp, resetPasswordWithOtp } from '../../../controllers/users/user/index.js'
 import { asyncHandler } from '../../../middlewares/async-handler.js'
+import { otpRateLimit } from '../../../middlewares/rate-limit.middleware.js'
 import { requireFarmManager } from '../../../middlewares/auth.middleware.js'
 
 export function registerAcceptInvitation(router) {
@@ -7,7 +8,7 @@ export function registerAcceptInvitation(router) {
 }
 
 export function registerPublicPasswordOtp(router) {
-  router.post('/password-otp', asyncHandler(requestPasswordOtp))
+  router.post('/password-otp', otpRateLimit, asyncHandler(requestPasswordOtp))
 }
 
 export function registerPublicPasswordReset(router) {
@@ -19,7 +20,7 @@ export function registerChangePassword(router) {
 }
 
 export function registerProfilePasswordOtp(router) {
-  router.post('/me/password-otp', asyncHandler(requestPasswordOtp))
+  router.post('/me/password-otp', otpRateLimit, asyncHandler(requestPasswordOtp))
 }
 
 export function registerProfilePasswordReset(router) {

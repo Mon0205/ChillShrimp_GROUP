@@ -22,5 +22,6 @@ export function errorHandler(error, _req, res, _next) {
   console.error(error)
   if (isMalformedId(error)) return res.status(400).json({ message: 'Mã định danh không hợp lệ.' })
   const message = BODY_ERRORS[error.type] || (error.status ? error.message : 'Máy chủ gặp lỗi. Vui lòng thử lại.')
+  if (error.retryAfter) res.set('Retry-After', String(error.retryAfter))
   res.status(error.status || 500).json({ message })
 }

@@ -14,7 +14,7 @@ export async function acceptInvitation(req, res) {
 }
 
 export async function changePassword(req, res) {
-  const result = await withAuthContext(req, res, () => passwordService.changePassword({ input: req.body }))
+  const result = await withAuthContext(req, res, () => passwordService.changePassword({ actor: req.auth, input: req.body }))
   return sendData(res, result)
 }
 

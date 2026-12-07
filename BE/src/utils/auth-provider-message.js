@@ -1,3 +1,14 @@
+import { createHttpError } from './http.js'
+
+// Being rate limited or the provider being down must not be reported as a wrong password or an ended session.
+// Returns null for every other failure so the caller keeps its own message.
+export function providerOutage(failure) {
+  const status = Number(failure?.status)
+  if (status === 429) return createHttpError(429, 'Bạn thao tác quá nhanh. Vui lòng đợi ít giây rồi thử lại.')
+  if (!status || status >= 500) return createHttpError(503, 'Dịch vụ đăng nhập đang bận. Vui lòng thử lại.')
+  return null
+}
+
 // Neon Auth answers in English; translate the failures a user can act on.
 export function passwordProviderMessage(failure) {
   const text = `${failure?.code || ''} ${failure?.message || ''}`

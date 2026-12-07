@@ -1,3 +1,4 @@
+import { providerOutage } from '../../utils/auth-provider-message.js'
 import crypto from 'node:crypto'
 import { prisma } from '../../config/prisma.js'
 import { neonAuth } from '../../config/neon-auth.js'
@@ -149,12 +150,14 @@ export async function acceptInvitation({ input = {} }) {
   const existingUser = await prisma.user.findUnique({ where: { email: invitation.email }, select: { id: true } })
   if (existingUser) throw createHttpError(409, 'Email này đã có tài khoản trong hệ thống.')
   let { data, error } = await neonAuth.signUp.email({ email: invitation.email, password, name: invitation.email })
+  if (Number(error?.status) === 429) throw providerOutage(error)
   if (error || !data?.user) {
     // A failed previous acceptance may have created only the external auth account.
     const signedIn = await neonAuth.signIn.email({ email: invitation.email, password })
     data = signedIn.data
     error = signedIn.error
   }
+  if (Number(error?.status) === 429) throw providerOutage(error)
   if (error || !data?.user || data.user.email?.toLowerCase() !== invitation.email.toLowerCase()) throw createHttpError(409, 'Không thể tạo hoặc xác thực tài khoản nhận lời mời.')
   try {
     await prisma.$transaction(async tx => {
