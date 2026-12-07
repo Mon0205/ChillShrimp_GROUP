@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { releaseTankIfIdle } from '../farms/pond-tank.service.js'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
@@ -197,10 +198,7 @@ export async function createSalesDelivery(operation) {
       const remaining=batch.currentEstimatedQuantity-line.quantity
       await tx.seedBatch.update({where:{id:batch.id},data:{currentEstimatedQuantity:{decrement:line.quantity},reservedQuantity:{decrement:line.quantity},...(remaining===0?{status:'sold'}:{})}})
       await tx.salesOrderItem.update({where:{id:line.orderItemId},data:{deliveredQuantity:{increment:line.quantity}}})
-      if(remaining===0){
-        const open=await tx.seedBatch.count({where:{tankId:batch.tankId,status:{in:['active','ready_for_sale']}}})
-        if(!open) await tx.pondTank.update({where:{id:batch.tankId},data:{status:'cleaning'}})
-      }
+      if(remaining===0) await releaseTankIfIdle(tx,batch.tankId)
     }
     await tx.salesDelivery.create({data:{orderId:order.id,idempotencyKey:input.idempotencyKey,requestPayload:payload(input),notes:input.notes,createdBy:operation.actor.id,items:{create:input.items}}})
     await refreshStatus(tx,order)

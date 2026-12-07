@@ -247,6 +247,13 @@ export async function updatePondTank(context) {
   }
 }
 
+// A tank whose last lot ended has to be cleaned before it takes a new one. A status that a person chose
+// (inactive, cleaning, empty) is left alone. The caller holds the tank's row lock.
+export async function releaseTankIfIdle(tx, tankId) {
+  const open = await tx.seedBatch.count({ where: { tankId, status: { in: ['active', 'ready_for_sale'] } } })
+  if (!open) await tx.pondTank.updateMany({ where: { id: tankId, status: 'active' }, data: { status: 'cleaning' } })
+}
+
 export async function updatePondTankStatus(context) {
   const status = context.input.status
   if (!TANK_STATUSES.includes(status)) throw createHttpError(400, 'Trạng thái ao/bể không hợp lệ.')

@@ -66,7 +66,7 @@ Thành viên bị đình chỉ hoặc chuyển khu vực không được tiếp 
 5. Ghi giao từng đợt theo từng dòng, không vượt lượng đặt còn lại. Mỗi lần giao giảm đồng thời lượng ước tính và lượng đang giữ của lô.
 6. Chủ trại/quản lý trại ghi tiền cọc hoặc các lần thanh toán sau khi xác nhận đơn. Tổng thu không vượt giá trị đơn.
 7. Giao hàng và thu tiền độc lập. Giao đủ và thu đủ thì đơn tự hoàn tất; giao đủ nhưng còn nợ thì tiếp tục theo dõi thu tiền.
-8. Xuất hết lô thì chuyển `sold`. Bể chuyển `cleaning` khi không còn lô mở; sau vệ sinh, nhân viên cập nhật bể theo quy trình hiện có.
+8. Xuất hết lô thì chuyển `sold`. Bể chuyển `cleaning` khi không còn lô mở (áp dụng cả khi lô bị hủy, thất bại hoặc số lượng về 0); sau vệ sinh, nhân viên cập nhật bể theo quy trình hiện có.
 
 Trạng thái đơn: `draft`, `confirmed`, `partially_delivered`, `delivered`, `completed`, `cancelled`. Trạng thái thanh toán riêng: `unpaid`, `partial`, `paid`.
 

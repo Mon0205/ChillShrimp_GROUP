@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { releaseTankIfIdle } from '../farms/pond-tank.service.js'
 import { vietnamDay } from '../dashboard/summary.service.js'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
@@ -232,7 +233,7 @@ export async function updateSeedBatch(context) {
         where: { id: current.id }, data,
         include: { tank: { include: { area: { select: { id: true, code: true, name: true } } } }, supplier: true },
       })
-      if (data.currentEstimatedQuantity === 0) await tx.pondTank.update({ where: { id: current.tankId }, data: { status: 'empty' } })
+      if (data.currentEstimatedQuantity === 0) await releaseTankIfIdle(tx, current.tankId)
       return item
     })
     return updated
@@ -260,6 +261,7 @@ export async function updateSeedBatchStatus(context) {
     if (!BATCH_STATUS_TRANSITIONS[current.status]?.includes(status)) throw createHttpError(409, 'Trạng thái lô vừa thay đổi hoặc không được phép chuyển trực tiếp.')
     if (['failed', 'cancelled', 'sold'].includes(status) && current.reservedQuantity > 0) throw createHttpError(409, 'Không thể kết thúc lô đang giữ hàng cho phiếu bán.')
     await tx.seedBatch.update({ where: { id: current.id }, data: { status } })
+    if (['failed', 'cancelled'].includes(status)) await releaseTankIfIdle(tx, current.tankId)
     return tx.seedBatch.findFirst({ where: { id: current.id, ...scopedBatchWhere(context) }, include: { tank: { include: { area: { select: { id: true, code: true, name: true } } } }, supplier: true } })
   })
   return updated
