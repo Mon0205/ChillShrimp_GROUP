@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppShell from '../../components/shell/index.vue'
 import LoadingIndicator from '../../components/loading/index.vue'
 import Pagination from '../../components/pagination/index.vue'
@@ -9,12 +10,29 @@ import { useSeedBatches } from '../seed-batches/composables/useSeedBatches.js'
 import { api } from '../../services/api.js'
 import { showToast } from '../../composables/toast.js'
 
+const route = useRoute()
+const router = useRouter()
 const model = useSeedBatches()
-const { farmId, canView, inspectionDialog, openInspectionUpload, selectedAiInspection, aiInspections, aiInspectionStatusNames, formatTimestamp, formatInspectionValue } = model
+const { farmId, canView, role, inspectionDialog, openInspectionUpload, selectedAiInspection, aiInspections, aiInspectionStatusNames, formatTimestamp, formatInspectionValue } = model
 const batchId = ref(''), tankId = ref('')
 const chooseBatch = ref(false)
+// "?status=pending,failed&mine=true" is what the technician dashboard card opens: the same inspections the card counts.
+const INSPECTION_STATUSES = ['pending', 'processing', 'completed', 'failed']
+const fromQuery = () => String(route.query.status || '').split(',').filter(value => INSPECTION_STATUSES.includes(value))
+const statuses = ref(fromQuery())
+const mine = ref(route.query.mine === 'true')
+const statusOptions = computed(() => INSPECTION_STATUSES.map(value => ({ title: aiInspectionStatusNames[value] || value, value })))
+const showMine = computed(() => ['TECHNICIAN', 'AREA_MANAGER'].includes(role.value) || mine.value)
 const dates = ref({ from: '', to: '' })
 const batches = ref([]), tanks = ref([]), rows = ref([])
+const accuracy = ref(null)
+const MIN_CONFIRMED = 20
+const percent = (value) => `${formatInspectionValue(Math.abs(value) * 100, 1)}%`
+const biasText = computed(() => {
+  const bias = accuracy.value?.bias
+  if (bias == null) return '—'
+  return Math.abs(bias) < 0.005 ? 'Không lệch rõ rệt' : `${bias < 0 ? 'Đếm thiếu' : 'Đếm dư'} khoảng ${percent(bias)}`
+})
 const page = ref(1), pageSize = ref(10), total = ref(0), loading = ref(false)
 const selectedBatch = computed(() => batches.value.find(batch => batch.id === batchId.value))
 const batchOptions = computed(() => batches.value.filter(batch => !tankId.value || batch.tank?.id === tankId.value || batch.tankId === tankId.value))
@@ -40,16 +58,18 @@ async function loadOptions() {
 }
 async function loadRows() {
   const current = ++request
-  rows.value = []; total.value = 0
+  rows.value = []; total.value = 0; accuracy.value = null
   if (!farmId.value || !canView.value) { loading.value = false; return }
   loading.value = true
   try {
     const query = new URLSearchParams({ page: String(page.value), limit: String(pageSize.value) })
     if (tankId.value) query.set('tankId', tankId.value)
+    if (statuses.value.length) query.set('status', statuses.value.join(','))
+    if (mine.value) query.set('mine', 'true')
     if (dates.value.from) query.set('from', new Date(`${dates.value.from}T00:00:00`).toISOString())
     if (dates.value.to) query.set('to', new Date(`${dates.value.to}T23:59:59.999`).toISOString())
     const result = await api(`${base()}/inspection-history?${query}`)
-    if (current === request) { rows.value = result.data.items; total.value = result.data.pagination.total }
+    if (current === request) { rows.value = result.data.items; total.value = result.data.pagination.total; accuracy.value = result.data.accuracy || null }
   } catch (error) { if (current === request) showToast(error.message, 'error') }
   finally { if (current === request) loading.value = false }
 }
@@ -64,10 +84,23 @@ function create() {
   chooseBatch.value = false
   openInspectionUpload(selectedBatch.value)
 }
-watch([tankId, dates, pageSize], () => { if (page.value !== 1) page.value = 1; else loadRows() }, { deep: true })
+watch([tankId, dates, pageSize, statuses, mine], () => { if (page.value !== 1) page.value = 1; else loadRows() }, { deep: true })
 watch(page, loadRows)
 watch(tankId, () => { if (selectedBatch.value && !batchOptions.value.some(batch => batch.id === batchId.value)) batchId.value = '' })
-watch([farmId, canView], () => { chooseBatch.value = false; batchId.value = ''; tankId.value = ''; page.value = 1; loadOptions(); loadRows() })
+watch([statuses, mine], () => {
+  const query = { ...route.query }
+  if (statuses.value.length) query.status = statuses.value.join(',')
+  else delete query.status
+  if (mine.value) query.mine = 'true'
+  else delete query.mine
+  router.replace({ query })
+}, { deep: true })
+watch([farmId, canView], ([farm], [previousFarm]) => {
+  chooseBatch.value = false; batchId.value = ''; tankId.value = ''; page.value = 1
+  // Filters from the URL must survive the first load; they are cleared only when switching farms.
+  if (previousFarm && farm !== previousFarm) { statuses.value = []; mine.value = false }
+  loadOptions(); loadRows()
+})
 watch(inspectionDialog, (open, previous) => { if (previous && !open) loadRows() })
 onMounted(() => { loadOptions(); loadRows() })
 </script>
@@ -84,8 +117,20 @@ onMounted(() => { loadOptions(); loadRows() })
       <v-card class="list-card inspection-workspace" elevation="0">
         <div class="quality-filters list-controls">
           <v-select :model-value="tankId || null" @update:model-value="tankId = $event ?? ''" :items="tanks" item-title="name" item-value="id" aria-label="Ao/bể" placeholder="Ao/bể" clearable density="compact" variant="outlined" hide-details />
+          <v-select v-model="statuses" :items="statusOptions" aria-label="Trạng thái" placeholder="Trạng thái" multiple chips closable-chips clearable density="compact" variant="outlined" hide-details />
+          <v-switch v-if="showMine" v-model="mine" label="Lần của tôi" color="primary" density="compact" hide-details />
           <DateRange v-model="dates" />
         </div>
+        <section v-if="!loading && accuracy" class="accuracy-card" aria-label="Độ tin cậy của AI">
+          <h3>Độ tin cậy của AI <span>(so với số đếm tay đã xác nhận, trong phạm vi đang lọc)</span></h3>
+          <p v-if="accuracy.confirmedCount < MIN_CONFIRMED" class="accuracy-note">Chưa đủ dữ liệu để đánh giá: mới có {{ accuracy.confirmedCount }}/{{ MIN_CONFIRMED }} ảnh được xác nhận số đếm tay. Hãy nhập "Số đếm xác nhận" sau khi đếm tay để hệ thống tính sai số thật.</p>
+          <div v-else class="accuracy-grid">
+            <div><span>Số ảnh đã xác nhận</span><strong>{{ accuracy.confirmedCount }}</strong></div>
+            <div><span>Sai số đếm trung bình</span><strong>{{ percent(accuracy.meanAbsError) }}</strong></div>
+            <div><span>Ảnh sai dưới 10%</span><strong>{{ percent(accuracy.withinTenPercentRatio) }}</strong></div>
+            <div><span>Xu hướng</span><strong>{{ biasText }}</strong></div>
+          </div>
+        </section>
         <LoadingIndicator v-if="loading" />
         <p v-else-if="!rows.length" class="empty-message">Chưa có ảnh kiểm tra AI trong phạm vi đã chọn.</p>
         <v-table v-else class="mobile-records app-data-table" density="comfortable">
@@ -128,4 +173,12 @@ onMounted(() => { loadOptions(); loadRows() })
 .dialog-card { padding:24px; }
 .dialog-actions { display:flex; justify-content:flex-end; gap:8px; }
 @media(max-width:600px) { .quality-filters > .v-input { flex:1 1 160px; } }
+.quality-filters > .v-switch { flex:0 0 auto; }
+.accuracy-card { margin-bottom:20px; padding:14px 16px; border:1px solid #dce6e2; border-radius:8px; background:#f7faf9; }
+.accuracy-card h3 { margin:0 0 8px; font-size:14px; color:#173d36; }
+.accuracy-card h3 span { font-weight:400; font-size:12px; color:#657873; }
+.accuracy-note { margin:0; font-size:13px; color:#657873; line-height:1.5; }
+.accuracy-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
+.accuracy-grid span { display:block; font-size:12px; color:#657873; }
+.accuracy-grid strong { font-size:16px; color:#173d36; }
 </style>

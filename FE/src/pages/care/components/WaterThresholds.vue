@@ -1,4 +1,6 @@
 <script setup>
+import { formatDate, toDateInput } from '../../../utils/datetime.js'
+import { singleFlight } from '../../../utils/single-flight.js'
 import LocalPages from '../../../components/pagination/LocalPages.vue'
 import LoadingIndicator from '../../../components/loading/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -38,7 +40,7 @@ const canManage = computed(() => ['OWNER', 'FARM_MANAGER'].includes(selectedFarm
 const parameterTitle = (code) => parameters.find((item) => item.value === code)?.title || code
 const tankTypeTitle = (code) => tankTypes.find((item) => item.value === code)?.title || code
 const speciesTitle = (code) => speciesOptions.find((item) => item.value === code)?.title || code
-const dateText = (value) => value ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short' }).format(new Date(value)) : 'Không giới hạn'
+const dateText = (value) => formatDate(value, 'Không giới hạn')
 const boundText = (item) => [
   item.warningMin !== null ? `Cảnh báo dưới ${item.warningMin}` : '',
   item.warningMax !== null ? `Cảnh báo trên ${item.warningMax}` : '',
@@ -48,7 +50,7 @@ const boundText = (item) => [
 const blankForm = () => ({
   species: '', developmentStage: '', tankType: '', parameterCode: '', unit: '',
   optimalMin: '', optimalMax: '', warningMin: '', warningMax: '', dangerMin: '', dangerMax: '',
-  effectiveFrom: new Date().toISOString().slice(0, 10), effectiveTo: '',
+  effectiveFrom: toDateInput(), effectiveTo: '',
 })
 const form = ref(blankForm())
 const requiredRule = (value) => Boolean(String(value ?? '').trim()) || 'Trường này là bắt buộc.'
@@ -162,7 +164,7 @@ onMounted(loadPage)
           <v-btn class="form-dialog-close" type="button" icon="mdi-close" size="small" variant="text" aria-label="Đóng form" :disabled="saving" @click="dialog = false" />
           <v-card-title>{{ editingId ? 'Cập nhật ngưỡng môi trường' : 'Thêm ngưỡng môi trường' }}</v-card-title>
         <v-card-text><p class="form-note">Ngưỡng mới sẽ ở trạng thái chờ Owner duyệt. Sửa ngưỡng đã duyệt sẽ ngừng áp dụng cấu hình cũ cho đến khi được duyệt lại.</p>
-          <v-form ref="formRef" @submit.prevent="saveThreshold"><div class="form-grid">
+          <v-form ref="formRef" @submit.prevent="singleFlight(saveThreshold, $event)"><div class="form-grid">
             <v-select v-model="form.species" :items="speciesOptions" item-title="title" item-value="value" label="Loài *" :rules="[requiredRule]" />
             <v-combobox v-model="form.developmentStage" :items="stageOptions" label="Giai đoạn *" />
             <v-select v-model="form.tankType" :items="tankTypes" item-title="title" item-value="value" label="Loại ao/bể *" :rules="[requiredRule]" />

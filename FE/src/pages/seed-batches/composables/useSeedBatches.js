@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime, toDateInput } from '../../../utils/datetime.js'
 import { useBatchInspection } from './useBatchInspection.js'
 import { useBatchForm } from './useBatchForm.js'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -45,7 +46,7 @@ export function useSeedBatches({ groupByStage = false } = {}) {
     return {
       tankId: '', batchCode: '', supplierId: '', species: '',
       developmentStage: '', initialQuantity: '', currentEstimatedQuantity: '',
-      stockedDate: new Date().toISOString().slice(0, 10), expectedSaleDate: '', notes: '',
+      stockedDate: toDateInput(), expectedSaleDate: '', notes: '',
     }
   }
 
@@ -89,17 +90,7 @@ export function useSeedBatches({ groupByStage = false } = {}) {
     return batchId ? `${base}/${encodeURIComponent(batchId)}` : base
   }
 
-  function formatDate(value) {
-    if (!value) return '—'
-    const date = new Date(value)
-    return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
-  }
-
-  function formatTimestamp(value) {
-    if (!value) return '—'
-    const date = new Date(value)
-    return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(date)
-  }
+  const formatTimestamp = (value) => formatDateTime(value)
 
   function formatQuantity(value) {
     return Number(value || 0).toLocaleString('vi-VN')
@@ -193,6 +184,16 @@ export function useSeedBatches({ groupByStage = false } = {}) {
     return String(value ?? '').trim() || null
   }
 
+  // Opens a lot that may not be on the current page (e.g. from the revenue report's lot table).
+  async function openDetailsById(batchId) {
+    try {
+      const result = await api(batchUrl(batchId))
+      openDetails(result.data)
+    } catch (err) {
+      showToast(err.message, 'error')
+    }
+  }
+
   function openDetails(batch) {
     selectedBatch.value = batch
     detailDialog.value = true
@@ -219,7 +220,7 @@ export function useSeedBatches({ groupByStage = false } = {}) {
     }
   }
 
-  const { inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection } = useBatchInspection({ error, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, form, emptyInspectionForm, inspectionUrl, formatInspectionValue })
+  const { inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, uploadCapturedImage, captureInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection } = useBatchInspection({ error, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, form, emptyInspectionForm, inspectionUrl, formatInspectionValue })
   const { openCreate, openEdit, saveBatch } = useBatchForm({ saving, error, formDialog, formRef, editingBatch, form, emptyForm, canManage, isTechnician, dateOrderError, batchUrl, loadBatches, loadFormOptions, cleanOptional })
 
   watch(farmId, loadFormOptions)
@@ -228,5 +229,5 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   watch([...filters, page], loadBatches)
   onMounted(loadPage)
 
-  return { farms, batches, suppliers, tanks, loading, listLoading, saving, statusSaving, error, search, statusFilter, page, pageSize, pagination, formDialog, detailDialog, statusDialog, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, formRef, editingBatch, selectedBatch, form, nextStatus, farmId, selectedFarm, role, canView, canManage, isTechnician, pageCount, statusOptions, speciesOptions, statusNames, speciesNames, requiredRule, batchCodeRules, quantityRules, lengthRule, dateOrderError, transitions, formatDate, formatTimestamp, formatQuantity, aiInspectionStatusNames, aiInspectionStatusClasses, formatInspectionValue, inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection, loadPage, openCreate, openEdit, saveBatch, openDetails, openStatus, saveStatus, ref }
+  return { farms, batches, suppliers, tanks, loading, listLoading, saving, statusSaving, error, search, statusFilter, page, pageSize, pagination, formDialog, detailDialog, statusDialog, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, formRef, editingBatch, selectedBatch, form, nextStatus, farmId, selectedFarm, role, canView, canManage, isTechnician, pageCount, statusOptions, speciesOptions, statusNames, speciesNames, requiredRule, batchCodeRules, quantityRules, lengthRule, dateOrderError, transitions, formatDate, formatTimestamp, formatQuantity, aiInspectionStatusNames, aiInspectionStatusClasses, formatInspectionValue, inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, uploadCapturedImage, captureInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection, loadPage, openCreate, openEdit, saveBatch, openDetails, openDetailsById, openStatus, saveStatus, ref }
 }
