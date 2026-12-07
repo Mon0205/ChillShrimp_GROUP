@@ -136,7 +136,14 @@ export async function createInvitation({ input = {}, membership, actor }) {
     tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
     expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
   } })
-  await sendInvitationEmail({ to: email, farmName: farm.name, token })
+  try {
+    await sendInvitationEmail({ to: email, farmName: farm.name, token })
+  } catch (error) {
+    // Nobody received the link: remove the invitation so the same email can be invited again at once.
+    await prisma.farmInvitation.deleteMany({ where: { id: invitation.id, status: 'pending' } })
+    console.error('Invitation email failed:', error.message)
+    throw createHttpError(502, 'Không gửi được email mời nên lời mời chưa được tạo. Vui lòng thử lại.')
+  }
   return { invitationId: invitation.id }
 }
 
