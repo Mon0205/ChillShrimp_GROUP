@@ -18,10 +18,10 @@ function quantity(value) {
   if (!Number.isInteger(value) || value <= 0 || value > 2147483647) throw createHttpError(400, 'Số lượng phải là số nguyên dương.')
   return value
 }
-function money(value, positive = false) {
+function money(value, positive = false, label = 'Số tiền') {
   if (typeof value !== 'string' || !/^\d{1,16}(\.\d{1,2})?$/.test(value)) throw createHttpError(400, 'Tiền phải là chuỗi số, tối đa 2 chữ số thập phân.')
   const result = new Prisma.Decimal(value)
-  if (positive && !result.greaterThan(0)) throw createHttpError(400, 'Số tiền phải lớn hơn 0.')
+  if (positive && !result.greaterThan(0)) throw createHttpError(400, `${label} phải lớn hơn 0.`)
   return result
 }
 function items(value, key, map) {
@@ -47,7 +47,7 @@ export function normalizeOrder(body) {
     date = new Date(`${raw}T00:00:00Z`)
     if (Number.isNaN(date.getTime()) || date.toISOString().slice(0,10) !== raw) throw createHttpError(400, 'Ngày không hợp lệ.')
   }
-  return { customerId: uuid(body.customerId), expectedDeliveryDate: date, notes: text(body.notes), items: items(body.items, 'batchId', item => ({ unitPrice: money(item.unitPrice) })) }
+  return { customerId: uuid(body.customerId), expectedDeliveryDate: date, notes: text(body.notes), items: items(body.items, 'batchId', item => ({ unitPrice: money(item.unitPrice, true, 'Đơn giá') })) }
 }
 export function normalizeDelivery(body) {
   fields(body, ['idempotencyKey', 'items', 'notes'])

@@ -162,6 +162,7 @@ function validateDraft(step = 2) {
  if (step < 2) return ''
  if (!f.items?.length || f.items.length > 100) return 'Chọn từ 1 đến 100 lô giống.'
  if (f.items.some(i => !i.batchId || !positive(i.quantity) || !decimal(i.unitPrice))) return 'Chọn lô, số lượng nguyên dương và đơn giá tối đa 2 số thập phân.'
+ if (f.items.some(i => !(Number(i.unitPrice) > 0))) return 'Đơn giá phải lớn hơn 0.'
  if (new Set(f.items.map(i => i.batchId)).size !== f.items.length) return 'Không chọn trùng lô giống.'
  return ''
 }
