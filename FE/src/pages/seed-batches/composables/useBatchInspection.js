@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 import { uploadCloudinaryFile } from '../../../services/cloudinary.js'
@@ -8,11 +8,43 @@ import { capturePhoto, resizePhoto } from '../../../services/camera.js'
 // 0 = network error (no HTTP answer); 409 = another request is already analysing this inspection.
 const RETRYABLE_STATUSES = [0, 409, 502, 503, 504]
 const POLL_INTERVAL_MS = 5000
-const ANALYSIS_WAIT_MS = 4 * 60 * 1000
+// Longer than the backend can take: up to 150 s waking the AI service, then up to 180 s analysing.
+const ANALYSIS_WAIT_MS = 6 * 60 * 1000
+// Past 10 minutes an inspection still `processing` counts as stuck, so there is nothing left to wait for.
+const AUTO_REFRESH_MAX_MS = 11 * 60 * 1000
 
 export function useBatchInspection({ error, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, form, emptyInspectionForm, inspectionUrl, formatInspectionValue }) {
   const inspectionPaging = ref({ page: 1, size: 10, total: 0 })
   let historyRequest = 0
+
+  // While the open dialog shows an inspection still being analysed (started earlier, by someone else, or
+  // given up on), keep asking for it. Only that row changes: the page, the selection and typed values stay.
+  const refreshBatchId = computed(() => (inspectionDialog.value && aiInspections.value.some((item) => item.status === 'processing')
+    ? inspectionBatch.value?.id : null))
+  watch(refreshBatchId, (batchId, _previous, onCleanup) => {
+    if (!batchId) return
+    const deadline = Date.now() + AUTO_REFRESH_MAX_MS
+    let stopped = false
+    let timer = setTimeout(refresh, POLL_INTERVAL_MS)
+    onCleanup(() => { stopped = true; clearTimeout(timer) })
+
+    async function refresh() {
+      try {
+        const response = await api(`${inspectionUrl(batchId)}?limit=100`)
+        if (stopped) return
+        // The inspection this tab is analysing right now is followed by runAiInspection itself.
+        const finished = new Map(response.data.items
+          .filter((item) => item.status !== 'processing' && item.id !== inspectionAnalyzingId.value)
+          .map((item) => [item.id, item]))
+        const update = (item) => (item?.status === 'processing' && finished.get(item.id)) || item
+        selectedAiInspection.value = update(selectedAiInspection.value)
+        aiInspections.value = aiInspections.value.map(update)
+      } catch {
+        // A missed round is not worth a message; the next one tries again.
+      }
+      if (!stopped && Date.now() < deadline) timer = setTimeout(refresh, POLL_INTERVAL_MS)
+    }
+  })
 
   function openInspectionUpload(batch) {
     inspectionPaging.value = { page: 1, size: 10, total: 0 }
