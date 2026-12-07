@@ -1,3 +1,4 @@
+import { VIETNAM_OFFSET_MS, vietnamDay } from '../../utils/vietnam-day.js'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
@@ -8,7 +9,6 @@ import { createHttpError } from '../../utils/http.js'
 // Definitions: docs/superpowers/specs/2026-11-21-revenue-report-design.md.
 // The dashboard uses getRevenueSummary; the Revenue tab adds the per-lot table and the combined view.
 
-const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000 // Vietnam has no daylight saving time
 const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/
 export const MAX_MONTHS = 24
 export const DEFAULT_REPORT_MONTHS = 6
@@ -95,7 +95,7 @@ export function parseDay(value, label = 'Ngày') {
 
 const addDays = (day, count) => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10)
 const dayStart = (day) => new Date(Date.parse(`${day}T00:00:00Z`) - VIETNAM_OFFSET_MS)
-export const vietnamDay = (now = new Date()) => new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 10)
+export { vietnamDay }
 export const weekMonday = (day) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
 
 function dayRange(filters, now, period) {
