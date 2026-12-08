@@ -246,7 +246,7 @@ async function saveLog() {
     dialog.value = false
     window.dispatchEvent(new Event('alerts:refresh'))
     const alertCount = result.data.alerts?.length || 0
-    showToast(alertCount ? `Đã lưu kết quả đo và tạo ${alertCount} cảnh báo môi trường.` : 'Đã ghi thông số môi trường.', alertCount ? 'warning' : 'success')
+    showToast(alertCount ? `Đã lưu kết quả đo. Có ${alertCount} chỉ số vượt ngưỡng.` : 'Đã ghi thông số môi trường.', alertCount ? 'warning' : 'success')
     await loadLogs()
   } catch (err) { showToast(err.message, 'error') }
   finally { saving.value = false }

@@ -5,6 +5,7 @@ import { useAuth } from '../../composables/auth.js'
 import { useFarmContext } from '../../composables/farm-context.js'
 import { useAlertRealtime } from '../../composables/alert-realtime.js'
 import { api } from '../../services/api.js'
+import { summarizeMeasurementGroups } from '../../utils/measurement-alerts.js'
 const context = useFarmContext()
 const auth = useAuth()
 const router = useRouter()
@@ -23,9 +24,9 @@ async function refreshSystem() {
   if (!allowed.value || !context.farmId) return
   loading.value = true
   try {
-    const result = await api(`${root()}/alerts?isRead=false&limit=5`, { signal: current.signal })
+    const result = await api(`${root()}/alerts?isRead=false&limit=5&groupByMeasurement=true`, { signal: current.signal })
     if (current.signal.aborted) return
-    items.value = result.data.items; unreadCount.value = result.data.unreadCount; error.value = ''
+    items.value = summarizeMeasurementGroups(result.data.items); unreadCount.value = result.data.unreadCount; error.value = ''
   } catch (err) { if (!current.signal.aborted) error.value = err.message }
   finally { if (!current.signal.aborted) loading.value = false }
 }
@@ -34,9 +35,9 @@ async function refreshPersonal() {
   if (!allowed.value || !context.farmId || !auth.user?.id) return
   personalLoading.value = true
   try {
-    const result = await api(`${root()}/notifications?limit=5`, { signal: current.signal })
+    const result = await api(`${root()}/notifications?limit=5&groupByMeasurement=true`, { signal: current.signal })
     if (current.signal.aborted) return
-    personalItems.value = result.data.items; personalUnreadCount.value = result.data.unreadCount; personalError.value = ''
+    personalItems.value = summarizeMeasurementGroups(result.data.items); personalUnreadCount.value = result.data.unreadCount; personalError.value = ''
   } catch (err) { if (!current.signal.aborted) personalError.value = err.message }
   finally { if (!current.signal.aborted) personalLoading.value = false }
 }
@@ -46,10 +47,13 @@ async function openPersonal(item) {
   readController?.abort(); const current = readController = new AbortController()
   reading.value = true; readError.value = ''
   try {
-    const result = await api(`${root()}/notifications/${encodeURIComponent(item.id)}/read`, { method: 'PATCH', signal: current.signal })
+    await Promise.all(item.items.filter(notification => !notification.isRead).map(notification =>
+      api(`${root()}/notifications/${encodeURIComponent(notification.id)}/read`, { method: 'PATCH', signal: current.signal }),
+    ))
     if (current.signal.aborted) return
     const wasUnread = !item.isRead
-    Object.assign(item, result.data)
+    item.isRead = true
+    for (const notification of item.items) notification.isRead = true
     if (wasUnread) personalUnreadCount.value = Math.max(0, personalUnreadCount.value - 1)
     window.dispatchEvent(new Event('alerts:refresh'))
     if (current.signal.aborted) return
@@ -80,7 +84,7 @@ onBeforeUnmount(() => {
       <section v-if="tab === 'system'" aria-label="Thông báo hệ thống">
         <v-progress-linear v-if="loading" indeterminate aria-label="Đang tải thông báo hệ thống" />
         <div v-if="error" class="pa-4" role="alert"><p>{{ error }}</p><v-btn variant="text" @click="refreshSystem">Thử lại</v-btn></div>
-        <v-list v-else-if="items.length" lines="three"><v-list-item v-for="item in items" :key="item.id" :to="{ path: '/alerts', query: { alertId: item.id } }" :title="item.title" :subtitle="item.message" @click="menuOpen = false"><template #prepend><v-icon :icon="item.severity === 'critical' ? 'mdi-alert-octagon-outline' : 'mdi-alert-outline'" :color="item.severity === 'critical' ? 'error' : 'warning'" class="mr-3" /></template></v-list-item></v-list>
+        <v-list v-else-if="items.length" lines="three"><v-list-item v-for="item in items" :key="item.key" :to="{ path: '/alerts', query: { alertId: item.id } }" :title="item.title" :subtitle="item.message" @click="menuOpen = false"><template #prepend><v-icon :icon="item.severity === 'critical' ? 'mdi-alert-octagon-outline' : 'mdi-alert-outline'" :color="item.severity === 'critical' ? 'error' : 'warning'" class="mr-3" /></template></v-list-item></v-list>
         <p v-else-if="!loading" class="pa-4">Không có cảnh báo chưa đọc.</p>
         <v-divider /><v-card-actions><v-btn to="/alerts" color="primary" block @click="menuOpen = false">Xem tất cả cảnh báo</v-btn></v-card-actions>
       </section>
@@ -88,7 +92,7 @@ onBeforeUnmount(() => {
         <v-progress-linear v-if="personalLoading || reading" indeterminate aria-label="Đang tải thông báo cá nhân" />
         <div v-if="personalError" class="pa-4" role="alert"><p>{{ personalError }}</p><v-btn variant="text" @click="refreshPersonal">Thử lại</v-btn></div>
         <v-alert v-if="readError" type="error" variant="tonal" class="ma-3">{{ readError }} Bấm thông báo để thử lại.</v-alert>
-        <v-list v-if="!personalError && personalItems.length" lines="three"><v-list-item v-for="item in personalItems" :key="item.id" :title="item.title" :subtitle="item.message" :disabled="reading" :class="{ unread: !item.isRead }" @click="openPersonal(item)"><template #prepend><v-icon icon="mdi-account-alert-outline" color="primary" class="mr-3" /></template><template #append><small>{{ item.isRead ? 'Đã đọc' : 'Chưa đọc' }}</small></template></v-list-item></v-list>
+        <v-list v-if="!personalError && personalItems.length" lines="three"><v-list-item v-for="item in personalItems" :key="item.key" :title="item.title" :subtitle="item.message" :disabled="reading" :class="{ unread: !item.isRead }" @click="openPersonal(item)"><template #prepend><v-icon icon="mdi-account-alert-outline" color="primary" class="mr-3" /></template><template #append><small>{{ item.isRead ? 'Đã đọc' : 'Chưa đọc' }}</small></template></v-list-item></v-list>
         <p v-else-if="!personalError && !personalLoading" class="pa-4">Chưa có thông báo cá nhân.</p>
       </section>
     </v-card>
