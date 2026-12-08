@@ -14,10 +14,15 @@ export function setAlertSocketUser(nextUserId) {
   socket = undefined
   if (!nextUserId) return
 
-  const origin = new URL(baseUrl, window.location.origin).origin
+  const { origin: pageOrigin, hostname } = window.location
+  const origin = new URL(baseUrl, pageOrigin).origin
+  const vercelRewrite = origin === pageOrigin && (
+    hostname.endsWith('.vercel.app') || Boolean(import.meta.env.VITE_VERCEL_ENV)
+  )
   const current = socket = io(origin, {
-    // Long-polling first, then upgrade: Vercel rewrites proxy plain HTTP but not the WebSocket upgrade.
+    // Keep the authenticated polling connection through the Vercel rewrite.
     transports: ['polling', 'websocket'],
+    upgrade: !vercelRewrite,
     withCredentials: true,
     autoConnect: false,
   })
