@@ -2,6 +2,7 @@ import { publishAlertEvents } from '../../realtime/alert-events.js'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
 import { eligibleAlertWorker } from './alert-responsibility.service.js'
+import { measurementGroupPage } from './alert-measurement-groups.js'
 
 export async function createAssignmentNotification(tx, alert) {
   if (!alert.responsibleUserId) return
@@ -38,8 +39,19 @@ export async function listAlertAssignmentNotifications(operation) {
   const { page, limit, skip } = pagination(operation.filters)
   const result = await prisma.$transaction(async tx => {
     const scope = await personalScope(tx, operation)
-    if (!scope) return { items: [], unreadCount: 0, pagination: { page, limit, total: 0, pageCount: 0 } }
+    if (!scope) return { items: [], unreadCount: 0, unreadGroupIds: [], pagination: { page, limit, total: 0, pageCount: 0 } }
     const where = { ...scope, ...(operation.filters.isRead === 'true' ? { readAt: { not: null } } : operation.filters.isRead === 'false' ? { readAt: null } : {}) }
+    if (operation.filters.groupByMeasurement === 'true') {
+      const select = { id: true, alert: { select: { id: true, sourceLogId: true } } }
+      const [rows, unreadRows] = await Promise.all([
+        tx.alertAssignmentNotification.findMany({ where, select, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+        tx.alertAssignmentNotification.findMany({ where: { ...scope, readAt: null }, select }),
+      ])
+      return measurementGroupPage({ rows, unreadRows, page, limit, loadItems: async ids => {
+        const records = await tx.alertAssignmentNotification.findMany({ where: { ...where, id: { in: ids } }, include })
+        return records.map(serialize)
+      } })
+    }
     const [items, total, unreadCount] = await Promise.all([
       tx.alertAssignmentNotification.findMany({ where, include, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: limit }),
       tx.alertAssignmentNotification.count({ where }),

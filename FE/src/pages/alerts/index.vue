@@ -11,6 +11,7 @@ import { useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { useAlertRealtime } from '../../composables/alert-realtime.js'
 import { api } from '../../services/api.js'
+import { summarizeMeasurementGroups } from '../../utils/measurement-alerts.js'
 
 const context = useFarmContext()
 const auth = useAuth()
@@ -67,7 +68,7 @@ async function loadList() {
   const current = new AbortController()
   listController = current
   if (!canView.value || !context.farmId) { items.value = []; total.value = 0; summary.value = { pending: 0, critical: 0, inProgress: 0, unassigned: 0 }; loading.value = false; return }
-  const params = new URLSearchParams({ page: String(page.value), limit: String(pageSize.value) })
+  const params = new URLSearchParams({ page: String(page.value), limit: String(pageSize.value), groupByMeasurement: 'true' })
   for (const [key, value] of Object.entries(filters.value)) {
     if (!value) continue
     params.set(key, key === 'from' ? new Date(`${value}T00:00:00`).toISOString() : key === 'to' ? new Date(`${value}T23:59:59.999`).toISOString() : value)
@@ -79,7 +80,7 @@ async function loadList() {
     if (current.signal.aborted) return
     const lastPage = Math.max(1, Math.ceil(result.data.pagination.total / pageSize.value))
     if (page.value > lastPage) { page.value = lastPage; return }
-    items.value = result.data.items
+    items.value = summarizeMeasurementGroups(result.data.items)
     total.value = result.data.pagination.total
     summary.value = result.data.summary
   } catch (err) {
@@ -116,10 +117,14 @@ async function openDetail(id) {
     detail.value = result.data
     nextStatus.value = result.data.status === 'open' ? 'in_progress' : 'resolved'
     loadAssignees()
-    if (!result.data.isRead) {
-      const receipt = await api(url(farmId, `/${encodeURIComponent(id)}/read`), { method: 'PATCH', signal: current.signal })
+    const unread = [result.data, ...(result.data.relatedAlerts || [])].filter(item => !item.isRead)
+    if (unread.length) {
+      const receipts = await Promise.all(unread.map(item => api(url(farmId, `/${encodeURIComponent(item.id)}/read`), { method: 'PATCH', signal: current.signal })))
       if (current.signal.aborted) return
-      Object.assign(detail.value, receipt.data)
+      for (const { data } of receipts) {
+        const item = data.id === detail.value.id ? detail.value : detail.value.relatedAlerts.find(alert => alert.id === data.id)
+        Object.assign(item, data)
+      }
       notifyRefresh()
     }
   } catch (err) { if (!current.signal.aborted) detailError.value = err.message }
@@ -242,6 +247,11 @@ onBeforeUnmount(() => {
             <section class="surface detail-card" aria-labelledby="measurement-heading">
               <div class="card-heading"><v-icon icon="mdi-water-thermometer-outline" color="primary" /><h2 id="measurement-heading">Thông tin đo môi trường</h2></div>
               <p class="detail-message">{{ detail.message }}</p>
+              <v-list v-if="detail.relatedAlerts?.length" density="compact" aria-label="Các chỉ số khác cùng lần đo">
+                <v-list-subheader>Các chỉ số khác cùng lần đo</v-list-subheader>
+                <v-list-item v-for="related in detail.relatedAlerts" :key="related.id" :title="related.title" :subtitle="related.message"
+                  :disabled="saving" :to="{ path: '/alerts', query: { ...route.query, alertId: related.id } }" append-icon="mdi-chevron-right" />
+              </v-list>
               <div class="measurement" :class="{ critical: detail.severity === 'critical' }"><div><span>GIÁ TRỊ ĐO ĐƯỢC</span><strong>{{ valueText(detail.observedValue) }} <small>{{ detail.threshold?.unit || '' }}</small></strong></div><div class="optimal"><span>Khoảng phù hợp</span><b>{{ valueText(detail.threshold?.optimalMin) }} – {{ valueText(detail.threshold?.optimalMax) }} {{ detail.threshold?.unit || '' }}</b></div></div>
               <dl class="detail-grid">
                 <div><dt>Ao/bể</dt><dd>{{ detail.tank?.name || '—' }}<small>{{ detail.tank?.code || '—' }}</small></dd></div><div><dt>Lô giống</dt><dd>{{ detail.batch?.batchCode || '—' }}</dd></div>
@@ -294,7 +304,7 @@ onBeforeUnmount(() => {
           <v-progress-linear v-if="loading" indeterminate color="primary" aria-label="Đang tải cảnh báo" />
           <v-alert v-if="error" type="error" variant="tonal" class="ma-4">{{ error }} <v-btn variant="text" @click="loadList">Thử lại</v-btn></v-alert>
           <div v-else-if="!loading && !items.length" class="empty"><v-icon icon="mdi-check-decagram-outline" size="38" color="primary" /><h3>Không có cảnh báo phù hợp</h3><p>Thử thay đổi trạng thái, ao/bể hoặc khoảng ngày để xem thêm.</p></div>
-          <div v-else class="table-wrap" :aria-busy="loading"><v-table class="app-data-table alerts-table"><thead><tr><th>Cảnh báo / Thời điểm</th><th>Ao / bể</th><th>Mức độ</th><th>Người phụ trách</th><th>Trạng thái</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody><tr v-for="item in items" :key="item.id" :class="{ unread: !item.isRead }"><td class="message-cell"><div class="alert-label"><span class="alert-symbol" :class="item.severity"><v-icon :icon="item.severity === 'critical' ? 'mdi-alert-octagon-outline' : 'mdi-alert-outline'" size="19" /></span><div><strong>{{ item.title }}</strong><small>{{ dateTime(item.createdAt) }} · <span :class="{ 'read-label': !item.isRead }">{{ item.isRead ? 'Đã đọc' : 'Chưa đọc' }}</span></small></div></div></td><td><strong>{{ item.tank?.name || '—' }}</strong><small>{{ item.tank?.code || '—' }}</small></td><td><v-chip size="small" variant="tonal" :color="item.severity === 'critical' ? 'error' : 'warning'">{{ severityNames[item.severity] || item.severity }}</v-chip><small v-if="item.observedValue != null">{{ valueText(item.observedValue) }} {{ item.threshold?.unit || '' }}</small></td><td><div v-if="item.responsibleUserId" class="person"><v-avatar color="primary" variant="tonal" size="29">{{ initials(item) }}</v-avatar><span>{{ responsibleName(item) }}</span></div><span v-else class="warning">Chưa phân công</span><small>{{ item.responsibleUserId ? (item.acceptedAt ? 'Đã nhận xử lý' : 'Chờ nhận việc') : 'Cần giao việc' }}</small></td><td><v-chip :color="statusColor(item.status)" size="small" variant="tonal">{{ statusNames[item.status] }}</v-chip></td><td><v-btn variant="text" color="primary" append-icon="mdi-chevron-right" :to="{ path: '/alerts', query: { ...route.query, alertId: item.id } }" :aria-label="`Xem cảnh báo ${item.title} tại ${item.tank?.name || 'ao/bể'}`">Chi tiết</v-btn></td></tr></tbody></v-table></div>
+          <div v-else class="table-wrap" :aria-busy="loading"><v-table class="app-data-table alerts-table"><thead><tr><th>Cảnh báo / Thời điểm</th><th>Ao / bể</th><th>Mức độ</th><th>Người phụ trách</th><th>Trạng thái</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody><tr v-for="item in items" :key="item.key" :class="{ unread: !item.isRead }"><td class="message-cell"><div class="alert-label"><span class="alert-symbol" :class="item.severity"><v-icon :icon="item.severity === 'critical' ? 'mdi-alert-octagon-outline' : 'mdi-alert-outline'" size="19" /></span><div><strong>{{ item.title }}</strong><small>{{ dateTime(item.createdAt) }} · <span :class="{ 'read-label': !item.isRead }">{{ item.isRead ? 'Đã đọc' : 'Chưa đọc' }}</span></small></div></div></td><td><strong>{{ item.tank?.name || '—' }}</strong><small>{{ item.tank?.code || '—' }}</small></td><td><v-chip size="small" variant="tonal" :color="item.severity === 'critical' ? 'error' : 'warning'">{{ severityNames[item.severity] || item.severity }}</v-chip><small v-if="item.items.length === 1 && item.observedValue != null">{{ valueText(item.observedValue) }} {{ item.threshold?.unit || '' }}</small></td><td><template v-if="item.mixedAssignees">Nhiều người phụ trách</template><template v-else><div v-if="item.responsibleUserId" class="person"><v-avatar color="primary" variant="tonal" size="29">{{ initials(item) }}</v-avatar><span>{{ responsibleName(item) }}</span></div><span v-else class="warning">Chưa phân công</span><small>{{ item.responsibleUserId ? (item.acceptedAt ? 'Đã nhận xử lý' : 'Chờ nhận việc') : 'Cần giao việc' }}</small></template></td><td><span v-if="item.mixedStatuses">{{ item.items.filter(alert => alert.status === 'resolved').length }}/{{ item.items.length }} đã xử lý</span><v-chip v-else :color="statusColor(item.status)" size="small" variant="tonal">{{ statusNames[item.status] }}</v-chip></td><td><v-btn variant="text" color="primary" append-icon="mdi-chevron-right" :to="{ path: '/alerts', query: { ...route.query, alertId: item.id } }" :aria-label="`Xem cảnh báo ${item.title} tại ${item.tank?.name || 'ao/bể'}`">Chi tiết</v-btn></td></tr></tbody></v-table></div>
           <Pagination v-model:page="page" v-model:page-size="pageSize" :total="total" :loading="loading" />
         </section>
         <p class="list-note"><v-icon icon="mdi-information-outline" size="16" />Đọc cảnh báo không đồng nghĩa đã xử lý. Chỉ người được giao và đã nhận việc mới được cập nhật kết quả.</p>

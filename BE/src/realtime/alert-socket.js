@@ -6,7 +6,9 @@ import { readNeonSession } from '../services/auth/auth.service.js'
 import { accountAccess } from '../services/auth/account-access.service.js'
 import { loadMembership } from '../services/users/membership.service.js'
 import { eligibleMembership, eligibleAlertWorker } from '../services/environment/alert-responsibility.service.js'
+import { createHttpError } from '../utils/http.js'
 import { alertEvents } from './alert-events.js'
+import { takeAlertSocketTicket } from './alert-socket-ticket.js'
 
 export function attachAlertSocket(server) {
   const origin = process.env.FRONTEND_URL || 'http://localhost:5173'
@@ -33,22 +35,36 @@ export function attachAlertSocket(server) {
       get: express.response.get, set: express.response.set,
     }
     req.alertContext = { request, response }
-    try {
-      req.alertSession = await withAuthContext(request, response, () => readNeonSession())
-      await accountAccess(req.alertSession.user)
-    } catch (error) { req.alertAuthError = error }
+    if (req.headers.cookie) {
+      try {
+        req.alertSession = await withAuthContext(request, response, () => readNeonSession())
+        await accountAccess(req.alertSession.user)
+      } catch (error) { req.alertAuthError = error }
+    }
     handshakeComplete = true
     next()
   })
-  io.use((socket, next) => {
-    const error = socket.request.alertAuthError
-    if (error || !socket.request.alertSession) {
+  io.use(async (socket, next) => {
+    const req = socket.request
+    const { ticket } = socket.handshake.auth
+    try {
+      if (ticket !== undefined) {
+        const cookie = takeAlertSocketTicket(ticket)
+        if (!cookie) throw createHttpError(503, 'Mã kết nối realtime đã hết hạn.')
+        const { request, response } = req.alertContext
+        request.headers = { ...request.headers, cookie }
+        req.alertSession = await withAuthContext(request, response, () => readNeonSession({ readOnly: true }))
+        await accountAccess(req.alertSession.user)
+      } else if (req.alertAuthError || !req.alertSession) {
+        throw req.alertAuthError || createHttpError(401, 'Phiên đăng nhập không hợp lệ.')
+      }
+      socket.data.session = req.alertSession
+      next()
+    } catch (error) {
       const rejected = new Error('Không thể xác thực kết nối realtime.')
       rejected.data = { status: error?.status || 401 }
-      return next(rejected)
+      next(rejected)
     }
-    socket.data.session = socket.request.alertSession
-    next()
   })
 
   function endSession(socket) {

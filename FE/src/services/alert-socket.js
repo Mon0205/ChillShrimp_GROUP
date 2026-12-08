@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client'
-import { baseUrl } from './api.js'
+import { api, baseUrl } from './api.js'
+import { rewrites } from '../../vercel.json'
 
 const subscribers = new Set()
 const events = ['alert:created', 'alert:updated', 'alert:read', 'notification:created', 'notification:read']
@@ -14,10 +15,15 @@ export function setAlertSocketUser(nextUserId) {
   socket = undefined
   if (!nextUserId) return
 
-  const origin = new URL(baseUrl, window.location.origin).origin
+  const { origin: pageOrigin, hostname } = window.location
+  const apiOrigin = new URL(baseUrl, pageOrigin).origin
+  const onVercel = hostname.endsWith('.vercel.app') || Boolean(import.meta.env.VITE_VERCEL_ENV)
+  const origin = onVercel && apiOrigin === pageOrigin
+    ? new URL(rewrites.find(rewrite => rewrite.source === '/socket.io/').destination).origin
+    : apiOrigin
+  const needsTicket = origin !== apiOrigin
   const current = socket = io(origin, {
-    // Long-polling first, then upgrade: Vercel rewrites proxy plain HTTP but not the WebSocket upgrade.
-    transports: ['polling', 'websocket'],
+    transports: ['websocket'],
     withCredentials: true,
     autoConnect: false,
   })
@@ -34,6 +40,18 @@ export function setAlertSocketUser(nextUserId) {
     if (socket !== current) return
     setAlertSocketUser(null)
     window.dispatchEvent(new Event('auth:session-expired'))
+  }
+  if (needsTicket) {
+    current.auth = async callback => {
+      try {
+        const { data } = await api('/auth/socket-ticket', { method: 'POST' })
+        if (socket === current) callback({ ticket: data.ticket })
+      } catch (error) {
+        if (socket !== current) return
+        if ([401, 403].includes(error.status)) expire()
+        else callback({ ticket: null })
+      }
+    }
   }
   for (const event of events) current.on(event, payload => notify({ ...payload, event }))
   let hasConnected = false

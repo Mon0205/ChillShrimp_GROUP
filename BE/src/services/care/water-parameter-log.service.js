@@ -114,9 +114,8 @@ export async function createWaterParameterLog(operation) {
     const alerts = await createEnvironmentAlerts(tx, { farmId: tank.farmId, tank, log })
     return { ...log, alerts }
   })
-  void publishAlertEvents(result.alerts.flatMap(alert => [
-    { event: 'alert:created', farmId: operation.farmId, alertId: alert.id },
-    ...(alert.responsibleUserId ? [{ event: 'notification:created', farmId: operation.farmId, alertId: alert.id, userId: alert.responsibleUserId }] : []),
-  ]))
+  // A single event refreshes both the system and personal feeds for this measurement.
+  const [alert] = result.alerts
+  if (alert) void publishAlertEvents([{ event: 'alert:created', farmId: operation.farmId, alertId: alert.id }])
   return result
 }

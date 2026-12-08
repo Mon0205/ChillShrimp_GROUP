@@ -4,6 +4,7 @@ import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
 import { isSystemAdmin } from '../auth/account-access.service.js'
 import { createAssignmentNotification } from './alert-notification.service.js'
+import { groupByMeasurement, measurementGroupPage } from './alert-measurement-groups.js'
 import { defaultAlertResponsible, eligibleMembership, eligibleAlertMembers, eligibleAlertWorker } from './alert-responsibility.service.js'
 import { Prisma } from '@prisma/client'
 import {
@@ -264,6 +265,26 @@ export async function listEnvironmentalAlerts(operation) {
   // The four summary figures use the same filters as the list but ignore paging: "pending" is every alert not
   // resolved yet, and the other three are counted inside that group.
   const pendingWhere = (extra) => ({ ...where, AND: [...(where.AND || []), { status: { not: 'resolved' } }, ...(extra ? [extra] : [])] })
+  if (operation.filters.groupByMeasurement === 'true') {
+    return prisma.$transaction(async tx => {
+      const select = { id: true, sourceLogId: true }
+      const [rows, unreadRows] = await Promise.all([
+        tx.alertNotification.findMany({ where, select: { ...select, status: true, severity: true, responsibleUserId: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+        tx.alertNotification.findMany({ where: { ...scope, reads: { none: { userId: operation.actor.id } } }, select }),
+      ])
+      const grouped = await measurementGroupPage({ rows, unreadRows, page, limit, loadItems: async ids => {
+        const records = await tx.alertNotification.findMany({ where: { ...where, id: { in: ids } }, include: alertInclude(operation.actor.id) })
+        return records.map(personalAlert)
+      } })
+      const pending = rows.filter(row => row.status !== 'resolved')
+      return { ...grouped, summary: {
+        pending: groupByMeasurement(pending).length,
+        critical: groupByMeasurement(pending.filter(row => row.severity === 'critical')).length,
+        inProgress: groupByMeasurement(pending.filter(row => row.status === 'in_progress')).length,
+        unassigned: groupByMeasurement(pending.filter(row => !row.responsibleUserId)).length,
+      } }
+    })
+  }
   const [items, total, unreadCount, pending, critical, inProgress, unassigned] = await prisma.$transaction([
     prisma.alertNotification.findMany({
       where, include: alertInclude(operation.actor.id),
@@ -292,7 +313,12 @@ export async function getEnvironmentalAlert(operation) {
     include: alertDetailInclude(operation.actor.id),
   })
   if (!item) throw createHttpError(404, 'Không tìm thấy cảnh báo trong phạm vi được cấp quyền.')
-  return personalAlert(item)
+  const relatedAlerts = item.sourceLogId ? await prisma.alertNotification.findMany({
+    where: { ...environmentalAlertWhere(operation), sourceLogId: item.sourceLogId, id: { not: item.id } },
+    select: { id: true, title: true, severity: true, message: true, reads: { where: { userId: operation.actor.id }, select: { readAt: true } } },
+    orderBy: { parameterCode: 'asc' },
+  }) : []
+  return { ...personalAlert(item), relatedAlerts: relatedAlerts.map(personalAlert) }
 }
 
 export async function markEnvironmentalAlertRead(operation) {
