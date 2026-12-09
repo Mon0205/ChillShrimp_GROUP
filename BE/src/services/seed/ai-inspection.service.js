@@ -184,6 +184,22 @@ export async function updateAiInspection(context) {
   return withLowConfidenceRatio(await prisma.aiInspection.update({ where: { id }, data, include: { creator: { select: { id: true, displayName: true } } } }))
 }
 
+// The photo's public id is made by the server and stands for one upload, so sending the same save again
+// (after a lost response, say) must not make a second inspection. The very same request gets the record back;
+// the same photo used for anything else is refused.
+function sameRequest(existing, batch, actor, { samplingMethod, sampleVolumeMl, notes }) {
+  const volume = existing.sampleVolumeMl == null ? null : Number(existing.sampleVolumeMl)
+  return existing.batchId === batch.id && existing.createdBy === actor.id && existing.samplingMethod === samplingMethod
+    && volume === sampleVolumeMl && (existing.notes ?? null) === notes
+}
+
+function replayOrConflict(existing, batch, actor, input) {
+  if (sameRequest(existing, batch, actor, input)) return existing
+  throw createHttpError(409, 'Ảnh này đã được dùng cho một lần kiểm tra khác; hãy tải ảnh mới.')
+}
+
+const withCreator = { creator: { select: { id: true, displayName: true } } }
+
 export async function createAiInspection(context) {
   const batch = await findBatch(context)
   if (!context.input || typeof context.input !== 'object' || Array.isArray(context.input)) throw createHttpError(400, 'Dữ liệu ảnh kiểm tra không hợp lệ.')
@@ -205,6 +221,10 @@ export async function createAiInspection(context) {
     notes = context.input.notes.trim() || null
   }
 
+  const input = { samplingMethod, sampleVolumeMl, notes }
+  const already = await prisma.aiInspection.findUnique({ where: { mediaPublicId }, include: withCreator })
+  if (already) return replayOrConflict(already, batch, context.actor, input)
+
   const folder = `chillshrimp/farms/${context.farmId}/seed-batches/${batch.id}/ai-inspections`
   const asset = await getOwnedCloudinaryAsset({
     resourceType: 'image',
@@ -214,20 +234,27 @@ export async function createAiInspection(context) {
   })
   if (!asset) throw createHttpError(400, 'Ảnh không tồn tại, sai định dạng, vượt quá 10 MB hoặc không thuộc lô giống này.')
 
-  const item = await prisma.aiInspection.create({
-    data: {
-      batchId: batch.id,
-      createdBy: context.actor.id,
-      mediaUrl: asset.secureUrl,
-      mediaPublicId: asset.publicId,
-      samplingMethod,
-      sampleVolumeMl,
-      notes,
-      status: 'pending',
-    },
-    include: { creator: { select: { id: true, displayName: true } } },
-  })
-  return item
+  try {
+    return await prisma.aiInspection.create({
+      data: {
+        batchId: batch.id,
+        createdBy: context.actor.id,
+        mediaUrl: asset.secureUrl,
+        mediaPublicId: asset.publicId,
+        samplingMethod,
+        sampleVolumeMl,
+        notes,
+        status: 'pending',
+      },
+      include: withCreator,
+    })
+  } catch (error) {
+    if (error?.code !== 'P2002') throw error
+    // Another request with the same photo saved first: read what it saved and treat this one as a resend.
+    const saved = await prisma.aiInspection.findUnique({ where: { mediaPublicId }, include: withCreator })
+    if (!saved) throw error
+    return replayOrConflict(saved, batch, context.actor, input)
+  }
 }
 
 function validatePrediction(prediction) {
