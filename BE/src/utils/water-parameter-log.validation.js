@@ -1,3 +1,4 @@
+import { assertEventTime } from './event-time.js'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MEASUREMENT_FIELDS = [
   'temperature', 'ph', 'salinity', 'dissolvedOxygen', 'nh3', 'tan',
@@ -44,6 +45,7 @@ export function normalizeWaterParameterLogInput(body) {
   if (typeof body.recordedAt !== 'string' || !body.recordedAt.trim() || Number.isNaN(recordedAt.getTime())) {
     throw new Error('Thời điểm đo không hợp lệ.')
   }
+  assertEventTime(recordedAt, 'Thời điểm đo')
   const notes = body.notes == null ? null : typeof body.notes === 'string' ? body.notes.trim() || null : undefined
   if (notes === undefined || (notes && notes.length > 4000)) throw new Error('Ghi chú phải là chuỗi và tối đa 4.000 ký tự.')
 

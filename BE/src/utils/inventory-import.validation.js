@@ -1,3 +1,4 @@
+import { assertEventTime } from './event-time.js'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function decimal(value, label, { max, scale, allowZero = false }) {
@@ -28,6 +29,7 @@ export function normalizeInventoryImportInput(body) {
   if (typeof body.transactionDate !== 'string' || !body.transactionDate.trim() || Number.isNaN(transactionDate.getTime())) {
     throw new Error('Thời điểm nhập kho không hợp lệ.')
   }
+  assertEventTime(transactionDate, 'Thời điểm nhập kho')
   const notes = body.notes == null ? null : typeof body.notes === 'string' ? body.notes.trim() || null : undefined
   if (notes === undefined || (notes && notes.length > 4000)) throw new Error('Ghi chú phải là chuỗi và tối đa 4.000 ký tự.')
 
