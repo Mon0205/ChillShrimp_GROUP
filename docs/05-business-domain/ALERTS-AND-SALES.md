@@ -14,7 +14,7 @@ Dữ liệu được quản lý riêng theo trại. Sử dụng các vai trò hi
 | Lập/sửa đơn nháp, ghi giao | Toàn trại | Đơn có toàn bộ lô thuộc khu vực mình | Không | Không |
 | Xác nhận giữ lượng, thu tiền | Có | Không | Không | Không |
 | Hủy đơn nháp | Có | Trong phạm vi | Không | Không |
-| Hủy đơn đã xác nhận | Có, nếu chưa giao và chưa thu | Không | Không | Không |
+| Hủy đơn đã xác nhận | Có, nếu chưa giao hàng (đã thu tiền thì hoàn toàn bộ) | Không | Không | Không |
 
 Thành viên bị đình chỉ hoặc chuyển khu vực không được tiếp tục thao tác ngoài phạm vi mới. Đơn chứa lô từ nhiều khu vực chỉ người có quyền toàn trại được quản lý.
 
@@ -68,7 +68,7 @@ Thành viên bị đình chỉ hoặc chuyển khu vực không được tiếp 
 7. Giao hàng và thu tiền độc lập. Giao đủ và thu đủ thì đơn tự hoàn tất; giao đủ nhưng còn nợ thì tiếp tục theo dõi thu tiền.
 8. Xuất hết lô thì chuyển `sold`. Bể chuyển `cleaning` khi không còn lô mở (áp dụng cả khi lô bị hủy, thất bại hoặc số lượng về 0); sau vệ sinh, nhân viên cập nhật bể theo quy trình hiện có.
 
-Trạng thái đơn: `draft`, `confirmed`, `partially_delivered`, `delivered`, `completed`, `cancelled`. Trạng thái thanh toán riêng: `unpaid`, `partial`, `paid`.
+Trạng thái đơn: `draft`, `confirmed`, `partially_delivered`, `delivered`, `completed`, `cancelled`. Trạng thái thanh toán riêng: `unpaid`, `partial`, `paid`, và `refunded` cho đơn đã hủy sau khi thu tiền.
 
 Danh sách tách rõ tiến độ giao, thanh toán, người lập và trạng thái đơn. Chi tiết dùng hộp thoại giữa màn hình với các tab giống trong đơn, giao hàng, thu tiền và hủy đơn theo quyền. Thống kê đơn chỉ tính trang hiện tại theo bộ lọc.
 
@@ -78,7 +78,9 @@ Danh sách tách rõ tiến độ giao, thanh toán, người lập và trạng 
 - Khóa transaction ngăn nhiều đơn cùng giữ lượng vượt khả dụng.
 - Không giảm lượng ước tính xuống dưới lượng đang giữ, kết thúc lô còn giữ hàng hoặc chuyển `sold` thủ công để bỏ qua xuất giao.
 - Mỗi lần giao/thu dùng `idempotencyKey`. Gửi lại cùng key và dữ liệu không tạo giao dịch trùng; key cũ với dữ liệu khác bị từ chối. Sau lỗi kết nối, lần thử lại giữ nguyên nội dung giao dịch trước.
-- Chỉ hủy đơn đã xác nhận khi chưa giao và chưa nhận tiền; hủy giải phóng lượng đã giữ. Hoàn trả và hoàn tiền chưa nằm trong luồng hiện tại.
+- Chỉ hủy đơn đã xác nhận khi chưa giao hàng; hủy giải phóng lượng đã giữ.
+- Đơn đã nhận tiền (cọc hoặc thu đủ) vẫn hủy được, với quy ước **hủy là hoàn lại toàn bộ tiền đã thu**. Người hủy phải xác nhận (`refundAcknowledged`) và nên ghi cách hoàn vào lý do hủy. Các khoản thu cũ giữ nguyên để truy vết; đơn hiển thị đã thu 0, còn nợ 0, đã hoàn bằng tổng đã thu, trạng thái thanh toán `refunded`. Báo cáo "Đã thu" trừ khoản này vào kỳ của ngày hủy.
+- Giới hạn: không có bản ghi hoàn tiền riêng (không lưu cách hoàn, người hoàn, ngày hoàn ngoài thông tin hủy), không giữ lại tiền cọc làm tiền phạt, không hoàn một phần. Đơn đã giao một phần mà phần còn lại không giao được chưa có cách đóng.
 - Chứng từ ghi người thực hiện và thời gian máy chủ. Tồn là số lượng ước tính, cần kiểm tra thực tế trước khi ghi giao.
 
 ## 4. Database và vận hành

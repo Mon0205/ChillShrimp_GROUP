@@ -168,7 +168,7 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
   const { keys, start, end } = periodsBetween(period, from, to)
   const inFarms = inFarmsSql(farmIds)
 
-  const [deliveredRows, orderValueRows, collectedRows, outstandingRows] = await prisma.$transaction([
+  const [deliveredRows, orderValueRows, collectedRows, outstandingRows, refundRows] = await prisma.$transaction([
     prisma.$queryRaw(Prisma.sql`
       SELECT o."farm_id"::text AS "farmId", ${periodSql('d."created_at"', period)} AS "month",
              COALESCE(SUM(di."quantity" * oi."unit_price"), 0)::text AS "revenue",
@@ -201,12 +201,21 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
       LEFT JOIN ${paidPerOrderSql} paid ON paid."order_id" = o."id"
       WHERE ${inFarms} AND o."status" IN (${Prisma.join(OPEN_ORDER_STATUSES)})
       GROUP BY 1`),
+    // A cancelled order that took money gave it all back: take it off "collected" in the period of the cancellation.
+    prisma.$queryRaw(Prisma.sql`
+      SELECT o."farm_id"::text AS "farmId", ${periodSql('o."cancelled_at"', period)} AS "month",
+             COALESCE(SUM(paid."amount"), 0)::text AS "refunded"
+      FROM "sales_orders" o
+      JOIN ${paidPerOrderSql} paid ON paid."order_id" = o."id"
+      WHERE ${inFarms} AND o."status" = 'cancelled' AND o."cancelled_at" >= ${start} AND o."cancelled_at" < ${end}
+      GROUP BY 1, 2`),
   ])
 
   const byMonth = new Map()
   const byFarm = new Map()
   const totals = new Map()
-  for (const row of [...deliveredRows, ...orderValueRows, ...collectedRows]) {
+  const refundedRows = refundRows.map((row) => ({ farmId: row.farmId, month: row.month, collected: decimal(row.refunded).neg().toString() }))
+  for (const row of [...deliveredRows, ...orderValueRows, ...collectedRows, ...refundedRows]) {
     addFigures(byMonth, row.month, row)
     addFigures(byFarm, row.farmId, row)
     addFigures(totals, 'all', row)

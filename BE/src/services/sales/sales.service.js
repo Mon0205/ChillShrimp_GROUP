@@ -18,7 +18,12 @@ const decimal = value => new Prisma.Decimal(value)
 export function serializeOrder(order) {
   const paid = (order.payments || []).reduce((sum, payment) => sum.plus(payment.amount), decimal(0))
   const total = decimal(order.totalAmount)
-  return { ...order, totalAmount: total.toString(), paidAmount: paid.toString(), outstandingAmount: total.minus(paid).toString(), paymentStatus: paid.gte(total) ? 'paid' : paid.gt(0) ? 'partial' : 'unpaid',
+  // Cancelling an order that took money means the money was handed back in full: the payments stay listed
+  // for the record, but nothing counts as collected or owed any more.
+  const refunded = order.status === 'cancelled' && paid.gt(0)
+  return { ...order, totalAmount: total.toString(), paidAmount: refunded ? '0' : paid.toString(), refundedAmount: refunded ? paid.toString() : '0',
+    outstandingAmount: refunded ? '0' : total.minus(paid).toString(),
+    paymentStatus: refunded ? 'refunded' : paid.gte(total) ? 'paid' : paid.gt(0) ? 'partial' : 'unpaid',
     items: order.items.map(item => ({ ...item, unitPrice: item.unitPrice.toString(), lineTotal: item.lineTotal.toString() })),
     payments: (order.payments || []).map(({ requestPayload, ...payment }) => ({ ...payment, amount: payment.amount.toString() })),
     deliveries: (order.deliveries || []).map(({ requestPayload, ...delivery }) => delivery),
@@ -163,11 +168,13 @@ export async function confirmSalesOrder(operation) {
   return result
 }
 export async function cancelSalesOrder(operation) {
-  role(operation);fields(operation.input,['reason']);const reason=text(operation.input.reason,4000,true)
+  role(operation);fields(operation.input,['reason','refundAcknowledged']);const reason=text(operation.input.reason,4000,true)
   const result=await transaction(async tx=>{
     const order=await lockOrder(tx,operation)
     if(order.status==='confirmed') role(operation,true)
-    if(!['draft','confirmed'].includes(order.status)||order.items.some(item=>item.deliveredQuantity>0)||order.payments.length) throw createHttpError(409,'Chỉ hủy phiếu chưa giao và chưa thu tiền; cần hoàn tiền nếu đã nhận cọc.')
+    if(!['draft','confirmed'].includes(order.status)||order.items.some(item=>item.deliveredQuantity>0)) throw createHttpError(409,'Chỉ hủy được phiếu chưa giao hàng.')
+    // Money already taken is handed back in full: the person cancelling has to confirm that.
+    if(order.payments.length&&operation.input.refundAcknowledged!==true) throw createHttpError(400,'Phiếu đã thu tiền: cần xác nhận hoàn lại toàn bộ số tiền đã thu để hủy.')
     if(order.status==='confirmed') {
       await lockBatches(tx,operation,order.items.map(item=>item.batchId))
       for(const item of order.items) await tx.seedBatch.update({where:{id:item.batchId},data:{reservedQuantity:{decrement:item.quantity}}})
