@@ -108,6 +108,7 @@ export async function listSalesBatches(operation) {
   role(operation);const q=search(operation)
   return await pageResult(operation,prisma.seedBatch,{status:'ready_for_sale',tank:{...tankScope(operation),status:'active',deletedAt:null,OR:[{areaId:null},{area:{is:{status:'active'}}}]},...(q?{batchCode:{contains:q,mode:'insensitive'}}:{})},{include:{tank:true},orderBy:[{batchCode:'asc'},{id:'asc'}]},b=>({...b,availableQuantity:b.currentEstimatedQuantity-b.reservedQuantity}))
 }
+// The search box also matches the code of a lot in the order, so the orders holding a lot can be found before ending it.
 export async function listSalesOrders(operation) {
   role(operation); const q=search(operation)
   // One status, or several separated by commas ("confirmed,partially_delivered" = waiting for delivery).
@@ -117,7 +118,7 @@ export async function listSalesOrders(operation) {
   const payment=operation.filters.payment
   if(payment!==undefined&&payment!==''&&payment!=='due') throw createHttpError(400,'Bộ lọc thanh toán không hợp lệ.')
   const owing=payment==='due'?{id:{in:await findOwingOrderIds(operation.farmId)}}:{}
-  return await pageResult(operation,prisma.salesOrder,{...orderScope(operation),...owing,...(status.length?{status:status.length===1?status[0]:{in:status}}:{}),...(q?{OR:[{orderCode:{contains:q,mode:'insensitive'}},{customerName:{contains:q,mode:'insensitive'}},{customerPhone:{contains:q,mode:'insensitive'}}]}:{})},{include,orderBy:[{createdAt:'desc'},{id:'desc'}]},serializeOrder)
+  return await pageResult(operation,prisma.salesOrder,{...orderScope(operation),...owing,...(status.length?{status:status.length===1?status[0]:{in:status}}:{}),...(q?{OR:[{orderCode:{contains:q,mode:'insensitive'}},{customerName:{contains:q,mode:'insensitive'}},{customerPhone:{contains:q,mode:'insensitive'}},{items:{some:{batch:{batchCode:{contains:q,mode:'insensitive'}}}}}]}:{})},{include,orderBy:[{createdAt:'desc'},{id:'desc'}]},serializeOrder)
 }
 export async function getSalesOrder(operation) {role(operation);return serializeOrder(await findOrder(prisma,operation))}
 async function draftData(tx,operation,input) {
