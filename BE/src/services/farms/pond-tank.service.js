@@ -225,7 +225,7 @@ export async function updatePondTank(context) {
     const tank = await prisma.$transaction(async tx => {
       // Lock before re-reading: a simultaneous edit may have changed area or assignee.
       await tx.$queryRaw`SELECT "id" FROM "ponds_tanks" WHERE "id" = ${existing.id}::uuid FOR UPDATE`
-      const current = await tx.pondTank.findFirst({ where: scopedWhere(context, { id: existing.id, deletedAt: null }) })
+      const current = await tx.pondTank.findFirst({ where: scopedWhere(context, { id: existing.id, deletedAt: null }), include: { area: { select: { status: true } } } })
       if (!current) throw createHttpError(404, 'Không tìm thấy ao/bể trong phạm vi được cấp quyền.')
       if (data.status) await assertStatusChange(tx, current, data.status)
       const changingAssignee = Object.prototype.hasOwnProperty.call(context.input, 'responsibleUserId')
@@ -258,6 +258,10 @@ export async function releaseTankIfIdle(tx, tankId) {
 // The caller holds the tank's row lock.
 async function assertStatusChange(tx, current, status) {
   if (status === current.status) return
+  // A tank taken out of "inactive" inside a stopped area would leave that area stopped with a tank in use.
+  if (current.status === 'inactive' && current.areaId && current.area?.status !== 'active') {
+    throw createHttpError(409, 'Khu vực của ao/bể đã ngừng hoạt động. Hãy kích hoạt lại khu vực trước khi đưa ao/bể vào sử dụng.')
+  }
   const open = await tx.seedBatch.count({ where: { tankId: current.id, status: { in: ['active', 'ready_for_sale'] } } })
   if (open) {
     if (status === 'active') return
@@ -276,7 +280,7 @@ export async function updatePondTankStatus(context) {
 
   const tank = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM ponds_tanks WHERE id = ${existing.id}::uuid FOR UPDATE`
-    const current = await tx.pondTank.findFirst({ where: scopedWhere(context, { id: existing.id, deletedAt: null }) })
+    const current = await tx.pondTank.findFirst({ where: scopedWhere(context, { id: existing.id, deletedAt: null }), include: { area: { select: { status: true } } } })
     if (!current) throw createHttpError(404, 'Không tìm thấy ao/bể trong phạm vi được cấp quyền.')
     await assertStatusChange(tx, current, status)
     return tx.pondTank.update({ where: { id: current.id }, data: { status }, include: tankInclude })

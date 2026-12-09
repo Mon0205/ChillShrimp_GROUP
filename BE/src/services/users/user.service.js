@@ -27,6 +27,14 @@ function memberUpdateWhere(actor, membership, target) {
   return { farmId_userId: { farmId: target.farmId, userId: target.userId }, role: target.role, areaId: target.areaId, farm: writableFarm(actor, membership) }
 }
 
+// Stopping an area needs it to be empty of active members, so bringing a member back into a stopped area
+// would leave an "inactive" area with someone working in it. The area has to be switched back on first.
+async function assertAreaActive(farmId, areaId) {
+  if (!areaId) return
+  const area = await prisma.area.findFirst({ where: { id: areaId, farmId, status: 'active' }, select: { id: true } })
+  if (!area) throw createHttpError(409, 'Khu vực đã ngừng hoạt động. Hãy kích hoạt lại khu vực trước.')
+}
+
 function rethrowMembershipChange(error) {
   if (error.code === 'P2025') throw createHttpError(409, 'Quyền hoặc phạm vi thành viên vừa thay đổi. Vui lòng tải lại.')
   throw error
@@ -225,6 +233,7 @@ export async function updateMembershipStatus({ input = {}, userId, actor, member
   })
   if (!target) throw createHttpError(404, 'Không tìm thấy thành viên trong trại.')
   assertCanManageMember(membership, target, farmId)
+  if (status === 'active' && target.status !== 'active') await assertAreaActive(farmId, target.areaId)
 
   try {
     return await prisma.farmMember.update({
@@ -269,6 +278,7 @@ export async function updateManagedUser({ input = {}, userId, actor, membership 
   }
 
   if (target.userId === actor.id && (status !== 'active' || role !== target.role)) throw createHttpError(400, 'Bạn không thể đổi chức vụ hoặc ngưng sử dụng chính mình.')
+  if (status === 'active' && target.status !== 'active') await assertAreaActive(farmId, areaId)
   try {
     return await prisma.$transaction(async tx => {
       const updatedMembership = await tx.farmMember.update({
