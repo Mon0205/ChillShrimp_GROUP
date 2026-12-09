@@ -2,6 +2,7 @@ import { isSystemAdmin } from '../auth/account-access.service.js'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
+import { pendingInvitation } from '../../utils/invitation-pending.js'
 
 const normalizeCode = (value) => value?.trim().toUpperCase()
 const validCode = (value) => /^[A-Z0-9][A-Z0-9_-]{1,29}$/.test(value || '')
@@ -104,7 +105,7 @@ async function archiveFarm(context) {
   const [activeAreas, operationalPondsTanks, pendingInvitations, activeStaff] = await Promise.all([
     prisma.area.count({ where: { farmId, status: 'active' } }),
     prisma.pondTank.count({ where: { farmId, deletedAt: null, status: { not: 'inactive' } } }),
-    prisma.farmInvitation.count({ where: { farmId, status: 'pending' } }),
+    prisma.farmInvitation.count({ where: pendingInvitation({ farmId }) }),
     prisma.farmMember.count({ where: { farmId, status: 'active', role: { not: 'OWNER' } } }),
   ])
   if (activeAreas || operationalPondsTanks || pendingInvitations || activeStaff) {

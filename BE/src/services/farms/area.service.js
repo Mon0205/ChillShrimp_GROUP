@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
+import { pendingInvitation } from '../../utils/invitation-pending.js'
 
 const AREA_STATUSES = ['active', 'inactive']
 const normalizeCode = (value) => value?.trim().toUpperCase()
@@ -80,7 +81,7 @@ export async function updateAreaStatus(context) {
   if (status === 'inactive') {
     const [activeMembers, pendingInvitations, operationalPondsTanks] = await Promise.all([
       prisma.farmMember.count({ where: { farmId: context.farmId, areaId: existing.id, status: 'active' } }),
-      prisma.farmInvitation.count({ where: { farmId: context.farmId, areaId: existing.id, status: 'pending' } }),
+      prisma.farmInvitation.count({ where: pendingInvitation({ farmId: context.farmId, areaId: existing.id }) }),
       prisma.pondTank.count({ where: { farmId: context.farmId, areaId: existing.id, deletedAt: null, status: { not: 'inactive' } } }),
     ])
     if (activeMembers || pendingInvitations || operationalPondsTanks) {

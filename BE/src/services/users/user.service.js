@@ -8,6 +8,7 @@ import { normalizePhone } from '../../utils/phone.validation.js'
 import { isAcceptablePassword, PASSWORD_RULE_MESSAGE } from '../../utils/password.validation.js'
 import { loadMembership } from './membership.service.js'
 import { isSystemAdmin } from '../auth/account-access.service.js'
+import { pendingInvitation } from '../../utils/invitation-pending.js'
 
 function assertCanManageMember(membership, target, farmId) {
   if (membership.status !== 'active' || membership.farmId !== farmId) throw createHttpError(403, 'Bạn không có quyền quản lý thành viên của trại này.')
@@ -84,7 +85,7 @@ export async function checkInvitationEmail({ filters = {} }) {
   if (!/^\S+@\S+\.\S+$/.test(email || '')) return { available: false, code: 'INVALID_EMAIL' }
   const [user, pending] = await Promise.all([
     prisma.user.findUnique({ where: { email } }),
-    prisma.farmInvitation.findFirst({ where: { farmId, email, status: 'pending' } }),
+    prisma.farmInvitation.findFirst({ where: pendingInvitation({ farmId, email }) }),
   ])
   const code = user ? 'USER_EXISTS' : pending ? 'INVITATION_PENDING' : 'AVAILABLE'
   return { available: code === 'AVAILABLE', code }
@@ -94,7 +95,7 @@ export async function listInvitations({ filters = {}, membership }) {
   const farmId = filters.farmId
   if (!farmId) throw createHttpError(400, 'Thiếu mã trại.')
   const invitations = await prisma.farmInvitation.findMany({
-    where: { farmId, status: 'pending', ...(membership.role === 'AREA_MANAGER' ? { areaId: membership.areaId } : {}) },
+    where: pendingInvitation({ farmId, ...(membership.role === 'AREA_MANAGER' ? { areaId: membership.areaId } : {}) }),
     select: { id: true, email: true, role: true, expiresAt: true, createdAt: true, area: { select: { id: true, code: true, name: true } } },
     orderBy: { createdAt: 'desc' },
   })
@@ -123,7 +124,7 @@ export async function createInvitation({ input = {}, membership, actor }) {
   }
   const [user, pending, farm] = await Promise.all([
     prisma.user.findUnique({ where: { email } }),
-    prisma.farmInvitation.findFirst({ where: { farmId, email, status: 'pending' } }),
+    prisma.farmInvitation.findFirst({ where: pendingInvitation({ farmId, email }) }),
     prisma.farm.findUnique({ where: { id: farmId } }),
   ])
   if (!farm) throw createHttpError(404, 'Không tìm thấy trại.')
@@ -131,11 +132,15 @@ export async function createInvitation({ input = {}, membership, actor }) {
   if (pending) throw createHttpError(409, 'Email này đã có lời mời đang chờ.')
   assertInvitationEmailAvailable()
   const token = crypto.randomBytes(32).toString('hex')
-  const invitation = await prisma.farmInvitation.create({ data: {
-    farmId, email, role, areaId, invitedBy: actor.id,
-    tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
-    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-  } })
+  const invitation = await prisma.$transaction(async (tx) => {
+    // An older invitation for the same email that ran out is closed, so only the new one is left waiting.
+    await tx.farmInvitation.updateMany({ where: { farmId, email, status: 'pending', expiresAt: { lte: new Date() } }, data: { status: 'cancelled' } })
+    return tx.farmInvitation.create({ data: {
+      farmId, email, role, areaId, invitedBy: actor.id,
+      tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    } })
+  })
   try {
     await sendInvitationEmail({ to: email, farmName: farm.name, token })
   } catch (error) {
