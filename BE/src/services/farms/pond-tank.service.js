@@ -198,9 +198,6 @@ export async function updatePondTank(context) {
   const data = {}
   if (context.input.status !== undefined) {
     if (!TANK_STATUSES.includes(context.input.status)) throw createHttpError(400, 'Trạng thái ao/bể không hợp lệ.')
-    if (!STATUS_TRANSITIONS[existing.status]?.includes(context.input.status)) {
-      throw createHttpError(409, `Không thể chuyển ao/bể từ trạng thái ${existing.status} sang ${context.input.status}.`)
-    }
     data.status = context.input.status
   }
   if (typeof context.input.code === 'string') {
@@ -230,7 +227,7 @@ export async function updatePondTank(context) {
       await tx.$queryRaw`SELECT "id" FROM "ponds_tanks" WHERE "id" = ${existing.id}::uuid FOR UPDATE`
       const current = await tx.pondTank.findFirst({ where: scopedWhere(context, { id: existing.id, deletedAt: null }) })
       if (!current) throw createHttpError(404, 'Không tìm thấy ao/bể trong phạm vi được cấp quyền.')
-      if (data.status && !STATUS_TRANSITIONS[current.status]?.includes(data.status)) throw createHttpError(409, 'Không thể chuyển trạng thái ao/bể.')
+      if (data.status) await assertStatusChange(tx, current, data.status)
       const changingAssignee = Object.prototype.hasOwnProperty.call(context.input, 'responsibleUserId')
       const changingArea = Object.prototype.hasOwnProperty.call(data, 'areaId') && data.areaId !== current.areaId
       if (changingAssignee || changingArea) {
@@ -254,22 +251,34 @@ export async function releaseTankIfIdle(tx, tankId) {
   if (!open) await tx.pondTank.updateMany({ where: { id: tankId, status: 'active' }, data: { status: 'cleaning' } })
 }
 
+// A tank holding a lot that is still open (growing or ready for sale) stays in use: moving it to cleaning,
+// empty or inactive would strand the lot, which can only be delivered from an active tank. The lot has to end
+// first (sold out, cancelled or failed), and then releaseTankIfIdle sends the tank to cleaning.
+// Tanks stranded before this rule (open lot, tank not active) may go back to active, the one way out.
+// The caller holds the tank's row lock.
+async function assertStatusChange(tx, current, status) {
+  if (status === current.status) return
+  const open = await tx.seedBatch.count({ where: { tankId: current.id, status: { in: ['active', 'ready_for_sale'] } } })
+  if (open) {
+    if (status === 'active') return
+    throw createHttpError(409, 'Ao/bể còn lô đang nuôi hoặc sẵn sàng bán. Hãy kết thúc lô (bán hết, hủy hoặc đánh dấu thất bại) trước khi đổi trạng thái ao/bể.')
+  }
+  if (!STATUS_TRANSITIONS[current.status]?.includes(status)) {
+    throw createHttpError(409, `Không thể chuyển ao/bể từ trạng thái ${current.status} sang ${status}.`)
+  }
+}
+
 export async function updatePondTankStatus(context) {
   const status = context.input.status
   if (!TANK_STATUSES.includes(status)) throw createHttpError(400, 'Trạng thái ao/bể không hợp lệ.')
   const existing = await prisma.pondTank.findFirst({ where: scopedWhere(context, { id: context.tankId, deletedAt: null }) })
   if (!existing) throw createHttpError(404, 'Không tìm thấy ao/bể trong phạm vi được cấp quyền.')
-  if (!STATUS_TRANSITIONS[existing.status]?.includes(status)) {
-    throw createHttpError(409, `Không thể chuyển ao/bể từ trạng thái ${existing.status} sang ${status}.`)
-  }
 
   const tank = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM ponds_tanks WHERE id = ${existing.id}::uuid FOR UPDATE`
     const current = await tx.pondTank.findFirst({ where: scopedWhere(context, { id: existing.id, deletedAt: null }) })
     if (!current) throw createHttpError(404, 'Không tìm thấy ao/bể trong phạm vi được cấp quyền.')
-    if (!STATUS_TRANSITIONS[current.status]?.includes(status)) {
-      throw createHttpError(409, `Không thể chuyển ao/bể từ trạng thái ${current.status} sang ${status}.`)
-    }
+    await assertStatusChange(tx, current, status)
     return tx.pondTank.update({ where: { id: current.id }, data: { status }, include: tankInclude })
   })
   return serializeTank(tank)
