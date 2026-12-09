@@ -9,6 +9,7 @@ import { isAcceptablePassword, PASSWORD_RULE_MESSAGE } from '../../utils/passwor
 import { loadMembership } from './membership.service.js'
 import { isSystemAdmin } from '../auth/account-access.service.js'
 import { pendingInvitation } from '../../utils/invitation-pending.js'
+import { publishAlertEvents } from '../../realtime/alert-events.js'
 
 function assertCanManageMember(membership, target, farmId) {
   if (membership.status !== 'active' || membership.farmId !== farmId) throw createHttpError(403, 'Bạn không có quyền quản lý thành viên của trại này.')
@@ -33,6 +34,48 @@ async function assertAreaActive(farmId, areaId) {
   if (!areaId) return
   const area = await prisma.area.findFirst({ where: { id: areaId, farmId, status: 'active' }, select: { id: true } })
   if (!area) throw createHttpError(409, 'Khu vực đã ngừng hoạt động. Hãy kích hoạt lại khu vực trước.')
+}
+
+// Tanks are handed to technicians; alerts to technicians and area managers. When someone stops, changes role or
+// changes area they can no longer do that work, so what was handed to them has to go back to "nobody yet".
+// Otherwise a tank keeps naming someone who left, and an open alert waits on a person nobody else may take it from.
+const ALERT_ROLES = ['TECHNICIAN', 'AREA_MANAGER']
+function dutiesToRelease(before, after) {
+  const stopped = after.status !== 'active'
+  const moved = after.role !== before.role || after.areaId !== before.areaId
+  // Switching someone back on, or editing their name, hands nothing back and takes nothing away.
+  if (!stopped && !moved) return { tanks: false, alerts: false }
+  return {
+    tanks: stopped || after.role !== 'TECHNICIAN' || after.areaId !== before.areaId,
+    alerts: stopped || !ALERT_ROLES.includes(after.role) || after.areaId !== before.areaId,
+  }
+}
+
+// Runs in the same transaction as the membership change, so either everything changes or nothing does.
+// Alerts are locked first, the order the alert screens lock in, so the two cannot wait on each other.
+// Returns the alerts that moved, for the realtime message sent after the commit.
+async function releaseDuties(tx, { farmId, userId, tanks, alerts }) {
+  let moved = []
+  if (alerts) {
+    const open = await tx.$queryRaw`
+      SELECT id FROM alerts_notifications
+      WHERE farm_id = ${farmId}::uuid AND responsible_user_id = ${userId} AND status IN ('open', 'in_progress')
+      FOR UPDATE`
+    moved = open.map((row) => row.id)
+    if (moved.length) {
+      // Status and handling notes stay: whoever takes the alert over sees what was already done.
+      await tx.alertNotification.updateMany({
+        where: { id: { in: moved } },
+        data: { responsibleUserId: null, assignedBy: null, assignedAt: null, acceptedAt: null, assignmentVersion: { increment: 1 } },
+      })
+    }
+  }
+  if (tanks) await tx.pondTank.updateMany({ where: { farmId, responsibleUserId: userId }, data: { responsibleUserId: null } })
+  return moved
+}
+
+function announceReleasedAlerts(farmId, alertIds) {
+  void publishAlertEvents(alertIds.map((alertId) => ({ event: 'alert:updated', farmId, alertId })))
 }
 
 function rethrowMembershipChange(error) {
@@ -236,11 +279,17 @@ export async function updateMembershipStatus({ input = {}, userId, actor, member
   if (status === 'active' && target.status !== 'active') await assertAreaActive(farmId, target.areaId)
 
   try {
-    return await prisma.farmMember.update({
-      where: memberUpdateWhere(actor, membership, target),
-      data: { status },
-      select: { userId: true, status: true },
+    const { updated, moved } = await prisma.$transaction(async (tx) => {
+      const moved = await releaseDuties(tx, { farmId, userId: target.userId, ...dutiesToRelease(target, { status, role: target.role, areaId: target.areaId }) })
+      const updated = await tx.farmMember.update({
+        where: memberUpdateWhere(actor, membership, target),
+        data: { status },
+        select: { userId: true, status: true },
+      })
+      return { updated, moved }
     })
+    announceReleasedAlerts(farmId, moved)
+    return updated
   } catch (error) { rethrowMembershipChange(error) }
 }
 
@@ -280,13 +329,16 @@ export async function updateManagedUser({ input = {}, userId, actor, membership 
   if (target.userId === actor.id && (status !== 'active' || role !== target.role)) throw createHttpError(400, 'Bạn không thể đổi chức vụ hoặc ngưng sử dụng chính mình.')
   if (status === 'active' && target.status !== 'active') await assertAreaActive(farmId, areaId)
   try {
-    return await prisma.$transaction(async tx => {
+    const { result, moved } = await prisma.$transaction(async tx => {
+      const moved = await releaseDuties(tx, { farmId, userId: target.userId, ...dutiesToRelease(target, { status, role, areaId }) })
       const updatedMembership = await tx.farmMember.update({
         where: memberUpdateWhere(actor, membership, target), data: { role, areaId, status }, include: { area: { select: { id: true, code: true, name: true } } },
       })
       const user = await tx.user.update({ where: { id: target.userId }, data: { displayName, phone }, select: { id: true, email: true, displayName: true, phone: true } })
-      return { ...user, role: updatedMembership.role, status: updatedMembership.status, area: updatedMembership.area, createdAt: updatedMembership.createdAt }
+      return { moved, result: { ...user, role: updatedMembership.role, status: updatedMembership.status, area: updatedMembership.area, createdAt: updatedMembership.createdAt } }
     })
+    announceReleasedAlerts(farmId, moved)
+    return result
   } catch (error) { rethrowMembershipChange(error) }
 }
 

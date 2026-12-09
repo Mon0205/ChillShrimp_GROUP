@@ -34,6 +34,7 @@ Thành viên bị đình chỉ hoặc chuyển khu vực không được tiếp 
 - Nhận việc lần đầu chuyển cảnh báo sang đang xử lý, ghi nhận người và thời điểm nhận. Chỉ người phụ trách đã nhận việc được ghi kết quả hoặc đóng cảnh báo.
 - Cập nhật kết quả phải có ghi chú 1–4.000 ký tự, nêu biện pháp hoặc số đo kiểm tra lại.
 - Giao lại hủy xác nhận nhận việc của người cũ. Đổi người phụ trách bể không tự đổi phân công trên các cảnh báo cũ.
+- Khi một người bị ngưng, đổi vai trò (mất vai trò kỹ thuật viên hoặc quản lý khu vực) hoặc đổi khu vực, các cảnh báo đang mở (`open`, `in_progress`) giao cho họ tự về **chưa giao**: bỏ xác nhận nhận việc, giữ nguyên trạng thái và ghi chú xử lý, để người cùng khu vực nhận lại. Ao/bể họ phụ trách về "chưa có người phụ trách". Kích hoạt lại không tự giao lại.
 - Cập nhật dùng phiên bản để tránh ghi đè khi nhiều người thao tác đồng thời.
 - Luồng trạng thái: `open` → `in_progress` → `resolved`; `resolved` là kết thúc. Số đo bình thường mới không tự đóng cảnh báo đang có.
 

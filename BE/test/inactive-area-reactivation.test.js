@@ -30,7 +30,10 @@ function fakePrisma({ member, tank, areaActive = true } = {}) {
       update: async ({ data }) => { writes.push(['tank', data]); return { id: TANK, volumeM3: 1, ...tank, ...data } },
     },
     seedBatch: { count: async () => 0 },
+    // Stopping a member also hands their tanks and alerts back; this file is about areas, so those writes are not checked here.
+    alertNotification: { updateMany: async () => ({ count: 0 }) },
   }
+  client.pondTank.updateMany = async () => ({ count: 0 })
   setPrismaClientForTests(client)
   return state
 }
