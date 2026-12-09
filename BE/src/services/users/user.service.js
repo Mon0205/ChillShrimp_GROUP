@@ -69,13 +69,21 @@ export async function getProfile({ actor }) {
   return user
 }
 
+// An invitation into a farm or area that has been stopped cannot be accepted: it would make a login and a membership
+// nobody can use. The invitation stays pending, so it works once the farm or area is switched back on.
+function assertInvitationTargetActive({ farm, area }) {
+  if (farm.status !== 'active') throw createHttpError(409, 'Trang trại đã ngừng hoạt động nên chưa nhận được lời mời. Vui lòng liên hệ quản lý trại.')
+  if (area && area.status !== 'active') throw createHttpError(409, 'Khu vực trong lời mời đã ngừng hoạt động nên chưa nhận được lời mời. Vui lòng liên hệ quản lý trại.')
+}
+
 export async function getInvitation({ token }) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) throw createHttpError(400, 'Liên kết lời mời không hợp lệ.')
   const invitation = await prisma.farmInvitation.findUnique({
     where: { tokenHash: crypto.createHash('sha256').update(token).digest('hex') },
-    select: { email: true, role: true, status: true, expiresAt: true, farm: { select: { name: true } }, area: { select: { name: true } } },
+    select: { email: true, role: true, status: true, expiresAt: true, farm: { select: { name: true, status: true } }, area: { select: { name: true, status: true } } },
   })
   if (!invitation || invitation.status !== 'pending' || invitation.expiresAt <= new Date()) throw createHttpError(410, 'Lời mời đã hết hạn, đã được sử dụng hoặc đã bị thu hồi.')
+  assertInvitationTargetActive(invitation)
   return { email: invitation.email, role: invitation.role, farmName: invitation.farm.name, areaName: invitation.area?.name || null, expiresAt: invitation.expiresAt }
 }
 
@@ -157,8 +165,10 @@ export async function acceptInvitation({ input = {} }) {
   if (typeof token !== 'string' || !isAcceptablePassword(password)) throw createHttpError(400, `Liên kết hoặc mật khẩu không hợp lệ. ${PASSWORD_RULE_MESSAGE}`)
   if (password !== confirmPassword) throw createHttpError(400, 'Mật khẩu xác nhận không khớp.')
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex')
-  const invitation = await prisma.farmInvitation.findUnique({ where: { tokenHash } })
+  const invitation = await prisma.farmInvitation.findUnique({ where: { tokenHash }, include: { farm: { select: { status: true } }, area: { select: { status: true } } } })
   if (!invitation || invitation.status !== 'pending' || invitation.expiresAt <= new Date()) throw createHttpError(410, 'Lời mời đã hết hạn, đã được sử dụng hoặc đã bị thu hồi.')
+  // Before any account is made, so a refusal leaves nothing behind.
+  assertInvitationTargetActive(invitation)
   const existingUser = await prisma.user.findUnique({ where: { email: invitation.email }, select: { id: true } })
   if (existingUser) throw createHttpError(409, 'Email này đã có tài khoản trong hệ thống.')
   let { data, error } = await neonAuth.signUp.email({ email: invitation.email, password, name: invitation.email })
