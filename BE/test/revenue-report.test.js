@@ -70,9 +70,9 @@ test('the summary fills empty months, keeps money exact and counts open debt', a
   assert.deepEqual(summary.totals, { revenue: '10000000.10', deliveredQuantity: 70000, orderValue: '10000000.20', collected: '10000000.00' })
   assert.deepEqual(summary.outstanding, { amount: '4000000.00', orders: 1 })
   // Every query is limited to the farm; the dated ones to the month range in Vietnam time.
-  assert.equal(seen.length, 5)
+  assert.equal(seen.length, 6)
   for (const sql of seen) assert.ok(sql.values.includes(FARM_A))
-  for (const sql of [...seen.slice(0, 3), seen[4]]) {
+  for (const sql of [...seen.slice(0, 3), seen[4], seen[5]]) {
     assert.ok(sql.values.some((value) => value instanceof Date && value.toISOString() === '2026-09-30T17:00:00.000Z'))
     assert.ok(sql.values.some((value) => value instanceof Date && value.toISOString() === '2026-12-31T17:00:00.000Z'))
   }
@@ -212,4 +212,27 @@ test('a cancelled order that took money gives it back in the month it was cancel
   assert.deepEqual(summary.byMonth.map((row) => row.collected), ['1000000.00', '-1000000.00'])
   assert.equal(summary.totals.collected, '0.00')
   assert.equal(summary.byFarm.length, 1)
+})
+
+test('what a closed order took beyond its new total comes off collected, in the period of the closing', async () => {
+  fakePrisma({
+    raw: {
+      collected: [{ farmId: FARM_A, month: '2026-11', collected: '1000000.00' }],
+      excessRefunded: [{ farmId: FARM_A, month: '2026-12', excessRefunded: '600000.00' }],
+    },
+  })
+  const summary = await getRevenueSummary({ farmId: FARM_A, from: '2026-11', to: '2026-12' })
+  assert.deepEqual(summary.byMonth.map((row) => row.collected), ['1000000.00', '-600000.00'])
+  assert.equal(summary.totals.collected, '400000.00')
+})
+
+test('a cancelled order and a closed one are taken off separately, never twice', async () => {
+  fakePrisma({
+    raw: {
+      refunded: [{ farmId: FARM_A, month: '2026-12', refunded: '100000.00' }],
+      excessRefunded: [{ farmId: FARM_A, month: '2026-12', excessRefunded: '50000.00' }],
+    },
+  })
+  const summary = await getRevenueSummary({ farmId: FARM_A, from: '2026-12', to: '2026-12' })
+  assert.equal(summary.totals.collected, '-150000.00')
 })

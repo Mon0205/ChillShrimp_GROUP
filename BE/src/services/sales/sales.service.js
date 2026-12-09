@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
-import { uuid, text, fields, statuses, pagination, normalizeCustomer, normalizeOrder, normalizeDelivery, normalizePayment } from '../../utils/sales.validation.js'
+import { uuid, text, fields, statuses, pagination, normalizeCustomer, normalizeOrder, normalizeDelivery, normalizePayment, normalizeClose } from '../../utils/sales.validation.js'
 import { findOwingOrderIds } from './revenue-report.service.js'
 
 const actor = { select: { id: true, displayName: true, email: true } }
@@ -21,8 +21,12 @@ export function serializeOrder(order) {
   // Cancelling an order that took money means the money was handed back in full: the payments stay listed
   // for the record, but nothing counts as collected or owed any more.
   const refunded = order.status === 'cancelled' && paid.gt(0)
-  return { ...order, totalAmount: total.toString(), paidAmount: refunded ? '0' : paid.toString(), refundedAmount: refunded ? paid.toString() : '0',
-    outstandingAmount: refunded ? '0' : total.minus(paid).toString(),
+  // Closing a part-delivered order shrinks it to what was delivered. Money taken beyond that was handed back,
+  // and normal payments can never go over the total, so any surplus is that refund.
+  const surplus = !refunded && paid.gt(total) ? paid.minus(total) : decimal(0)
+  const refundedAmount = refunded ? paid : surplus
+  return { ...order, totalAmount: total.toString(), paidAmount: refunded ? '0' : surplus.gt(0) ? total.toString() : paid.toString(), refundedAmount: refundedAmount.toString(),
+    outstandingAmount: refunded || surplus.gt(0) ? '0' : total.minus(paid).toString(),
     paymentStatus: refunded ? 'refunded' : paid.gte(total) ? 'paid' : paid.gt(0) ? 'partial' : 'unpaid',
     items: order.items.map(item => ({ ...item, unitPrice: item.unitPrice.toString(), lineTotal: item.lineTotal.toString() })),
     payments: (order.payments || []).map(({ requestPayload, ...payment }) => ({ ...payment, amount: payment.amount.toString() })),
@@ -181,6 +185,41 @@ export async function cancelSalesOrder(operation) {
       for(const item of order.items) await tx.seedBatch.update({where:{id:item.batchId},data:{reservedQuantity:{decrement:item.quantity}}})
     }
     await tx.salesOrder.update({where:{id:order.id},data:{status:'cancelled',cancelledBy:operation.actor.id,cancelledAt:new Date(),cancellationReason:reason}})
+    return replyOrder(tx,operation)
+  })
+  return result
+}
+// Amounts in the notes and the messages are written the way the screens show them: 70.000, not 70000.00.
+const vnd=value=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:2}).format(value.toNumber())
+// Ends a part-delivered order whose rest will not be delivered: the order shrinks to what was delivered, the fish held
+// for the rest go back to the lot, and money taken beyond the new total counts as handed back. Revenue does not move:
+// it comes from the deliveries, which are left alone. There is no column for who closed it or why, so a line is added to the notes.
+export async function closeSalesOrder(operation) {
+  role(operation,true);const input=normalizeClose(operation.input)
+  const result=await transaction(async tx=>{
+    const order=await lockOrder(tx,operation)
+    if(order.status!=='partially_delivered') throw createHttpError(409,'Chỉ đóng được phiếu đã giao một phần. Phiếu chưa giao thì dùng Hủy đơn.')
+    const batches=await lockBatches(tx,operation,order.items.map(item=>item.batchId))
+    const kept=order.items.filter(item=>item.deliveredQuantity>0)
+    const newTotal=kept.reduce((sum,item)=>sum.plus(item.unitPrice.mul(item.deliveredQuantity)),decimal(0))
+    const paid=order.payments.reduce((sum,payment)=>sum.plus(payment.amount),decimal(0))
+    const surplus=paid.minus(newTotal)
+    if(surplus.gt(0)&&!input.refundAcknowledged) throw createHttpError(400,`Số tiền đã thu vượt giá trị đã giao ${vnd(surplus)} đ: cần xác nhận hoàn lại phần dư để đóng phiếu.`)
+    const dropped=[]
+    for(const item of order.items) {
+      const drop=item.quantity-item.deliveredQuantity
+      if(!drop) continue
+      const batch=batches.get(item.batchId)
+      if(batch.reservedQuantity<drop) throw createHttpError(409,'Lượng giữ của lô không khớp với phiếu; tải lại và thử lại.')
+      await tx.seedBatch.update({where:{id:item.batchId},data:{reservedQuantity:{decrement:drop}}})
+      if(item.deliveredQuantity===0) await tx.salesOrderItem.delete({where:{id:item.id}})
+      else await tx.salesOrderItem.update({where:{id:item.id},data:{quantity:item.deliveredQuantity,lineTotal:item.unitPrice.mul(item.deliveredQuantity)}})
+      dropped.push(`${drop.toLocaleString('vi-VN')} con lô ${batch.batchCode}`)
+    }
+    const when=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'}).format(new Date())
+    const line=`[Đóng đơn giao thiếu ${when} bởi ${operation.actor.email||operation.actor.id}] Lý do: ${input.reason}. Bỏ ${dropped.join(', ')}.${surplus.gt(0)?` Hoàn lại ${vnd(surplus)} đ.`:''}`
+    await tx.salesOrder.update({where:{id:order.id},data:{totalAmount:newTotal,notes:order.notes?`${order.notes}\n${line}`:line}})
+    await refreshStatus(tx,order)
     return replyOrder(tx,operation)
   })
   return result

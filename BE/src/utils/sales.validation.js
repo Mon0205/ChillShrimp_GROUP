@@ -53,6 +53,11 @@ export function normalizeDelivery(body) {
   fields(body, ['idempotencyKey', 'items', 'notes'])
   return { idempotencyKey: uuid(body.idempotencyKey), notes: text(body.notes), items: items(body.items, 'orderItemId', () => ({})).sort((a,b) => a.orderItemId.localeCompare(b.orderItemId)) }
 }
+export function normalizeClose(body) {
+  fields(body, ['reason', 'refundAcknowledged'])
+  if (body.refundAcknowledged !== undefined && typeof body.refundAcknowledged !== 'boolean') throw createHttpError(400, 'Xác nhận hoàn tiền không hợp lệ.')
+  return { reason: text(body.reason, 4000, true), refundAcknowledged: body.refundAcknowledged === true }
+}
 export function normalizePayment(body) {
   fields(body, ['idempotencyKey', 'amount', 'method', 'notes'])
   if (!['cash','bank_transfer'].includes(body.method)) throw createHttpError(400, 'Phương thức thanh toán không hợp lệ.')

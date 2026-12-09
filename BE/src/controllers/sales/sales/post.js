@@ -21,6 +21,11 @@ export async function cancelSalesOrder(req, res) {
   return sendData(res, result)
 }
 
+export async function closeSalesOrder(req, res) {
+  const result = await service.closeSalesOrder({ actor: req.auth, input: req.body, membership: req.membership, orderId: req.params.orderId, farmId: req.params.farmId })
+  return sendData(res, result)
+}
+
 export async function createSalesDelivery(req, res) {
   const result = await service.createSalesDelivery({ actor: req.auth, input: req.body, membership: req.membership, orderId: req.params.orderId, farmId: req.params.farmId })
   return sendData(res, result)

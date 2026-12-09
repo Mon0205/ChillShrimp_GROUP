@@ -17,6 +17,10 @@ export function registerCancelSalesOrder(router) {
   router.post('/:orderId/cancel', asyncHandler(sales.cancelSalesOrder))
 }
 
+export function registerCloseSalesOrder(router) {
+  router.post('/:orderId/close', asyncHandler(sales.closeSalesOrder))
+}
+
 export function registerCreateSalesDelivery(router) {
   router.post('/:orderId/deliveries', asyncHandler(sales.createSalesDelivery))
 }

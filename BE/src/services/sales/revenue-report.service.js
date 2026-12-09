@@ -168,7 +168,7 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
   const { keys, start, end } = periodsBetween(period, from, to)
   const inFarms = inFarmsSql(farmIds)
 
-  const [deliveredRows, orderValueRows, collectedRows, outstandingRows, refundRows] = await prisma.$transaction([
+  const [deliveredRows, orderValueRows, collectedRows, outstandingRows, refundRows, surplusRows] = await prisma.$transaction([
     prisma.$queryRaw(Prisma.sql`
       SELECT o."farm_id"::text AS "farmId", ${periodSql('d."created_at"', period)} AS "month",
              COALESCE(SUM(di."quantity" * oi."unit_price"), 0)::text AS "revenue",
@@ -209,12 +209,25 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
       JOIN ${paidPerOrderSql} paid ON paid."order_id" = o."id"
       WHERE ${inFarms} AND o."status" = 'cancelled' AND o."cancelled_at" >= ${start} AND o."cancelled_at" < ${end}
       GROUP BY 1, 2`),
+    // Closing a part-delivered order shrinks it, and what was paid beyond the new total was handed back. Payments can
+    // never pass the total otherwise, so an order that took more than its total is a closed one. Its last update is
+    // the closing (nothing can be added to it after), which gives the period of the refund.
+    prisma.$queryRaw(Prisma.sql`
+      SELECT o."farm_id"::text AS "farmId", ${periodSql('o."updated_at"', period)} AS "month",
+             COALESCE(SUM(paid."amount" - o."total_amount"), 0)::text AS "excessRefunded"
+      FROM "sales_orders" o
+      JOIN ${paidPerOrderSql} paid ON paid."order_id" = o."id"
+      WHERE ${inFarms} AND o."status" <> 'cancelled' AND paid."amount" > o."total_amount"
+        AND o."updated_at" >= ${start} AND o."updated_at" < ${end}
+      GROUP BY 1, 2`),
   ])
 
   const byMonth = new Map()
   const byFarm = new Map()
   const totals = new Map()
-  const refundedRows = refundRows.map((row) => ({ farmId: row.farmId, month: row.month, collected: decimal(row.refunded).neg().toString() }))
+  // Money handed back (cancelled orders, and the surplus of closed ones) comes off what was collected, in the period it happened.
+  const handedBack = (rows, field) => rows.map((row) => ({ farmId: row.farmId, month: row.month, collected: decimal(row[field]).neg().toString() }))
+  const refundedRows = [...handedBack(refundRows, 'refunded'), ...handedBack(surplusRows, 'excessRefunded')]
   for (const row of [...deliveredRows, ...orderValueRows, ...collectedRows, ...refundedRows]) {
     addFigures(byMonth, row.month, row)
     addFigures(byFarm, row.farmId, row)

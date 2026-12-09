@@ -92,3 +92,20 @@ test('other orders show their money as before, with nothing refunded', () => {
   assert.equal(shown.refundedAmount, '0')
   assert.equal(shown.paymentStatus, 'partial')
 })
+
+test('an order that took more than its total shows the surplus as handed back and owes nothing', () => {
+  const shown = serializeOrder(order({ status: 'delivered', payments: ['70', '60'] }))
+  assert.equal(shown.totalAmount, '100')
+  assert.equal(shown.paidAmount, '100')
+  assert.equal(shown.refundedAmount, '30')
+  assert.equal(shown.outstandingAmount, '0')
+  assert.equal(shown.paymentStatus, 'paid')
+  assert.equal(shown.payments.length, 2)
+})
+
+test('an order paid exactly its total has nothing handed back', () => {
+  const shown = serializeOrder(order({ status: 'completed', payments: ['100'] }))
+  assert.equal(shown.refundedAmount, '0')
+  assert.equal(shown.outstandingAmount, '0')
+  assert.equal(shown.paymentStatus, 'paid')
+})
