@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
 import { isSystemAdmin } from '../auth/account-access.service.js'
+import { optionalText } from '../../utils/text-input.js'
 
 export async function lockCareLogTank(tx, operation, tankId, { activeOnly = false } = {}) {
   const { farmId, actor } = operation
@@ -39,7 +40,7 @@ const STATUS_TRANSITIONS = {
   inactive: ['inactive', 'empty'],
 }
 
-const normalizeCode = (value) => value?.trim().toUpperCase()
+const normalizeCode = (value) => optionalText(value, 'Mã ao/bể').trim().toUpperCase()
 const validCode = (value) => /^[A-Z0-9][A-Z0-9_-]{1,49}$/.test(value || '')
 
 function parseVolume(value) {
@@ -166,7 +167,8 @@ export async function getPondTank(context) {
 
 export async function createPondTank(context) {
   const code = normalizeCode(context.input.code)
-  const name = context.input.name?.trim()
+  const name = optionalText(context.input.name, 'Tên ao/bể').trim()
+  const description = optionalText(context.input.description, 'Mô tả').trim()
   const tankType = validateType(context.input.tankType || 'nursery_tank')
   const areaId = ensureAreaId(context, context.input.areaId, { required: context.membership.role === 'AREA_MANAGER' })
 
@@ -180,7 +182,7 @@ export async function createPondTank(context) {
     const tank = await prisma.$transaction(async tx => {
       const responsibleUserId = await validateResponsibleUser(tx, context.farmId, areaId, context.input.responsibleUserId)
       return tx.pondTank.create({
-        data: { farmId: context.farmId, areaId, responsibleUserId, code, name, tankType, volumeM3, description: context.input.description?.trim() || null },
+        data: { farmId: context.farmId, areaId, responsibleUserId, code, name, tankType, volumeM3, description: description || null },
         include: tankInclude,
       })
     })

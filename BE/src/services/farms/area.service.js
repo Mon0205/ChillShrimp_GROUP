@@ -1,10 +1,11 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
+import { optionalText } from '../../utils/text-input.js'
 import { pendingInvitation } from '../../utils/invitation-pending.js'
 
 const AREA_STATUSES = ['active', 'inactive']
-const normalizeCode = (value) => value?.trim().toUpperCase()
+const normalizeCode = (value) => optionalText(value, 'Mã khu vực').trim().toUpperCase()
 const validCode = (value) => /^[A-Z0-9][A-Z0-9_-]{1,29}$/.test(value || '')
 
 async function findArea(farmId, areaId) {
@@ -35,7 +36,7 @@ export async function listAreas(context) {
 
 export async function createArea(context) {
   const code = normalizeCode(context.input.code)
-  const name = context.input.name?.trim()
+  const name = optionalText(context.input.name, 'Tên khu vực').trim()
   if (!validCode(code)) throw createHttpError(400, 'Mã khu vực phải có 2-30 ký tự hợp lệ.')
   if (!name || name.length > 120) throw createHttpError(400, 'Tên khu vực phải từ 1 đến 120 ký tự.')
   try {

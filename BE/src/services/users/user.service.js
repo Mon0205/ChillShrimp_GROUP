@@ -8,6 +8,7 @@ import { normalizePhone } from '../../utils/phone.validation.js'
 import { isAcceptablePassword, PASSWORD_RULE_MESSAGE } from '../../utils/password.validation.js'
 import { loadMembership } from './membership.service.js'
 import { isSystemAdmin } from '../auth/account-access.service.js'
+import { optionalText } from '../../utils/text-input.js'
 import { pendingInvitation } from '../../utils/invitation-pending.js'
 import { publishAlertEvents } from '../../realtime/alert-events.js'
 
@@ -164,7 +165,7 @@ export async function listInvitations({ filters = {}, membership }) {
 const validEmail = (value) => typeof value === 'string' && /^\S+@\S+\.\S+$/.test(value)
 
 export async function createInvitation({ input = {}, membership, actor }) {
-  const email = input.email?.trim().toLowerCase()
+  const email = optionalText(input.email, 'Email').trim().toLowerCase()
   const { farmId, role } = input
   let areaId = input.areaId || null
   const allowedRoles = ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN', 'WAREHOUSE_STAFF']

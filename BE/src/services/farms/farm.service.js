@@ -2,9 +2,10 @@ import { isSystemAdmin } from '../auth/account-access.service.js'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
+import { optionalText } from '../../utils/text-input.js'
 import { pendingInvitation } from '../../utils/invitation-pending.js'
 
-const normalizeCode = (value) => value?.trim().toUpperCase()
+const normalizeCode = (value, label = 'Mã trại') => optionalText(value, label).trim().toUpperCase()
 const validCode = (value) => /^[A-Z0-9][A-Z0-9_-]{1,29}$/.test(value || '')
 const FARM_STATUSES = ['active', 'inactive', 'archived']
 
@@ -54,12 +55,13 @@ export async function listFarms(context) {
 
 export async function createFarm(context) {
   const code = normalizeCode(context.input.code)
-  const name = context.input.name?.trim()
+  const name = optionalText(context.input.name, 'Tên trại').trim()
+  const address = optionalText(context.input.address, 'Địa chỉ').trim() || null
   if (!validCode(code)) throw createHttpError(400, 'Mã trại phải có 2-30 ký tự, chỉ gồm chữ, số, dấu gạch ngang hoặc gạch dưới.')
   if (!name || name.length > 120) throw createHttpError(400, 'Tên trại phải từ 1 đến 120 ký tự.')
   try {
     const farm = await prisma.$transaction(async (tx) => {
-      const created = await tx.farm.create({ data: { code, name, address: context.input.address?.trim() || null, createdBy: context.actor.id } })
+      const created = await tx.farm.create({ data: { code, name, address, createdBy: context.actor.id } })
       await tx.farmMember.create({ data: { farmId: created.id, userId: context.actor.id, role: 'OWNER' } })
       return created
     })
