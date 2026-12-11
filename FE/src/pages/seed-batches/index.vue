@@ -1,8 +1,7 @@
 <script setup>
-import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
+import SearchAutocomplete from '../../components/search/index.vue'
 import { computed, ref, watch } from 'vue'
-import LocalPages from '../../components/pagination/LocalPages.vue'
-import AppShell from '../../components/shell/index.vue'
+import Pagination from '../../components/pagination/index.vue'
 import Form from './components/BatchForm.vue'
 import Details from './components/BatchDetails.vue'
 import Inspection from './components/BatchInspection.vue'
@@ -56,7 +55,6 @@ watch(model.detailDialog, (open) => {
 
 <template>
 
-  <AppShell>
     <header class="page-header">
         <div class="section-page-title"><div><span class="page-kicker">SẢN XUẤT</span><h1>Giai đoạn lô giống</h1></div></div>
       <div class="page-actions list-actions"><v-btn v-if="canManage && selectedFarm" color="primary" prepend-icon="mdi-plus" @click="openCreate">Tiếp nhận lô</v-btn></div>
@@ -88,7 +86,7 @@ watch(model.detailDialog, (open) => {
                 <span class="batch-group-count">{{ group.batches.length }} lô</span>
                 <v-icon class="batch-chevron" icon="mdi-chevron-down" size="20" />
               </summary>
-              <LocalPages :items="group.batches" v-slot="{ rows }">
+              <Pagination :items="group.batches" v-slot="{ rows }">
                 <table class="mobile-records app-data-table batch-table">
                   <thead><tr><th scope="col">Lô giống</th><th scope="col">Ao/bể</th><th scope="col">Số lượng ước tính</th><th scope="col">Ngày thả</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
                   <tbody>
@@ -118,7 +116,7 @@ watch(model.detailDialog, (open) => {
                     </tr>
                   </tbody>
                 </table>
-              </LocalPages>
+              </Pagination>
             </details>
           </div>
         </div>
@@ -140,7 +138,6 @@ watch(model.detailDialog, (open) => {
 
     <Inspection :model="model" />
 
-  </AppShell>
 
 </template>
 

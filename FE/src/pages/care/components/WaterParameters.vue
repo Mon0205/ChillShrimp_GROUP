@@ -11,7 +11,8 @@ import { loadFarmContext, selectFarm, useFarmContext } from '../../../composable
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 
-const props = defineProps({ tankId: { type: String, default: '' } })
+const props = defineProps({ tankId: { type: String, default: '' }, formDraft: Object })
+const emit = defineEmits(['close-draft'])
 const measurements = [
   { key: 'temperature', title: 'Nhiệt độ', unit: '°C' },
   { key: 'ph', title: 'pH', unit: '' },
@@ -222,6 +223,16 @@ function openCreate() {
   form.value = emptyForm()
   dialog.value = true
 }
+
+watch(() => props.formDraft, draft => {
+  if (!draft) return
+  form.value = { ...emptyForm(), ...draft }
+  dialog.value = true
+}, { immediate: true })
+
+watch(dialog, isOpen => {
+  if (!isOpen && props.formDraft) emit('close-draft', props.formDraft)
+})
 
 async function saveLog() {
   const validation = await formRef.value?.validate()

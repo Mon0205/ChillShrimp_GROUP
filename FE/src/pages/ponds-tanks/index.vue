@@ -1,9 +1,8 @@
 <script setup>
-import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
+import SearchAutocomplete from '../../components/search/index.vue'
 import { singleFlight } from '../../utils/single-flight.js'
-import LocalPages from '../../components/pagination/LocalPages.vue'
+import Pagination from '../../components/pagination/index.vue'
 import tankIllustration from '../../assets/ponds/tank-photo.png'
-import AppShell from '../../components/shell/index.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
@@ -240,7 +239,6 @@ onMounted(loadPage)
 </script>
 
 <template>
-<AppShell>
     <header class="page-header">
       <div><span class="eyebrow">KHÔNG GIAN NUÔI</span><h1>Ao &amp; bể nuôi</h1></div>
       <v-btn v-if="canManage && selectedFarm" color="primary" prepend-icon="mdi-plus" class="create-tank" @click="openCreate">Thêm ao/bể</v-btn>
@@ -279,14 +277,14 @@ onMounted(loadPage)
         <div class="tank-groups" role="region" aria-label="Danh sách ao/bể" tabindex="0">
           <section v-for="group in visibleGroups" :key="group.key" class="tank-group" :aria-label="group.name">
             <header class="group-heading"><h2><v-icon icon="mdi-map-marker-outline" size="22" />{{ group.name }}</h2><span>{{ group.tanks.length }} ao/bể</span><span class="group-active"><i />{{ group.tanks.filter(t => t.status === 'active').length }} đang ương</span></header>
-            <LocalPages :items="group.tanks" v-slot="{ rows: pageTanks }">
+            <Pagination :items="group.tanks" v-slot="{ rows: pageTanks }">
             <div :class="viewMode === 'map' ? 'tank-grid' : 'tank-list'">
               <button v-for="tank in pageTanks" :key="tank.id" type="button" class="tank-tile" :class="[tank.status, {selected:selectedTank?.id === tank.id,deleted:tank.deletedAt}]" :aria-pressed="selectedTank?.id === tank.id" @click="selectedTankId = tank.id">
                 <div class="tank-art"><img :src="tankIllustration" alt="" /><span v-if="selectedTank?.id === tank.id" class="selected-marker"><v-icon icon="mdi-check" size="14" /></span></div>
                 <div class="tank-tile-caption"><div class="tank-tile-title"><strong>{{ tank.code }}</strong><span class="status-tag" :class="tank.deletedAt ? 'deleted' : tank.status"><i />{{ tank.deletedAt ? 'Đã xóa' : statusNames[tank.status] || tank.status }}</span></div><span class="tank-name">{{ tank.name }}</span><div class="tank-meta"><span><v-icon icon="mdi-water-outline" size="14" />{{ formatVolume(tank.volumeM3) }}</span><span>{{ typeNames[tank.tankType] || tank.tankType }}</span></div></div>
               </button>
             </div>
-            </LocalPages>
+            </Pagination>
           </section>
         </div>
       </div>
@@ -381,7 +379,6 @@ onMounted(loadPage)
         </v-form>
       </v-card>
     </v-dialog>
-  </AppShell>
 </template>
 
 <style scoped>

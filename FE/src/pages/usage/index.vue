@@ -1,9 +1,8 @@
 <script setup>
 import { formatDateTime } from '../../utils/datetime.js'
-import InventoryTabs from '../../components/inventory-tabs/index.vue'
+import SectionTabs from '../../components/section-tabs/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import LoadingIndicator from '../../components/loading/index.vue'
-import AppShell from '../../components/shell/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
@@ -63,12 +62,11 @@ watch(pageSize, () => { if (page.value === 1) loadTransactions(); else page.valu
 </script>
 
 <template>
-<AppShell>
     <section class="usage-page">
       <header class="page-heading">
         <div class="section-page-title"><div><span class="page-kicker">KHO VẬT TƯ</span><h1>Lịch sử cấp vật tư</h1></div></div>
       </header>
-      <InventoryTabs />
+      <SectionTabs section="inventory" />
 
 
       <LoadingIndicator v-if="loading" />
@@ -96,7 +94,6 @@ watch(pageSize, () => { if (page.value === 1) loadTransactions(); else page.valu
 
 
     </section>
-  </AppShell>
 </template>
 
 <style scoped>

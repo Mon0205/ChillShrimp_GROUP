@@ -219,10 +219,6 @@
 .app-shell .main-content .v-chip{border-radius:6px}
 .app-shell .main-content .v-tabs{border-color:#d9e6e0}
 .app-shell .main-content .v-tab{font-size:12px}
-.app-shell .main-content .workspace-section-tabs{background:#e6eeea;border:1px solid #dbe6df;border-radius:11px;padding:4px;min-height:46px;height:auto;margin:0 0 22px;width:fit-content;max-width:100%}
-.app-shell .main-content .workspace-section-tabs .v-tab{border-radius:8px;min-height:36px;height:36px;font-weight:500;color:#658073}
-.app-shell .main-content .workspace-section-tabs .v-tab--selected{background:white;color:#087768;box-shadow:0 2px 5px #1f5b4810;font-weight:700}
-.app-shell .main-content .workspace-section-tabs .v-tab__slider{display:none}
 /* Ledgers stay as broad, continuous tables rather than tiled records on desktop. */
 .workspace-ledger .main-content :is(.list-card,.users-card,.farm-card){--records-inset:22px;padding:0 var(--records-inset);overflow:hidden}
 .workspace-ledger .main-content :is(.list-toolbar,.table-toolbar){padding-block:20px;margin:0;align-items:center;border-bottom:1px solid #e4ece7}
@@ -242,10 +238,14 @@
 .workspace-ledger .main-content .request-list .table-wrap,.workspace-ledger .main-content .usage-page>.table-wrap{padding:0 20px;background:#fff;border:1px solid #dce7e0;border-radius:14px}
 /* Care is a tabbed logbook, with one uninterrupted record list per activity. */
 .workspace-care .main-content .care-page{gap:0}
-.workspace-care .main-content .care-tabs{background:white;border:1px solid #d9e6df;border-radius:13px;padding:6px;margin-bottom:22px;height:auto;box-shadow:0 3px 10px #205b4b06}
-.workspace-care .main-content .care-tabs .v-tab{min-height:45px;border-radius:8px!important;padding-inline:18px;color:#6a8679}
-.workspace-care .main-content .care-tabs .v-tab--selected{color:#087768;background:#e7f4ed}
-.workspace-care .main-content .care-tabs .v-tab__slider{display:none}
+.app-shell .main-content .section-tabs{max-width:100%}
+.app-shell .main-content .section-tabs .v-tab{font-size:13px;letter-spacing:0}
+.app-shell .main-content .section-tabs .v-tab--selected{font-weight:700}
+.app-shell .main-content .section-tabs .v-tab__overlay{opacity:0}
+.app-shell .main-content .section-tabs{background:white;border:1px solid #d9e6df;border-radius:13px;padding:6px;margin-bottom:22px;height:auto;box-shadow:0 3px 10px #205b4b06}
+.app-shell .main-content .section-tabs .v-tab{min-height:45px;border-radius:8px!important;padding-inline:18px;color:#6a8679}
+.app-shell .main-content .section-tabs .v-tab--selected{color:#087768;background:#e7f4ed}
+.app-shell .main-content .section-tabs .v-tab__slider{display:none}
 .workspace-care .main-content .care-list-card{--records-inset:22px;padding:0 var(--records-inset)!important;overflow:hidden}
 .workspace-care .main-content .filter-row{padding-block:20px;margin:0;border-color:#e6eee8}
 .workspace-care .main-content .filter-row .v-field{background:#f9fbfa}
@@ -296,11 +296,10 @@
 @media(max-width:760px){
 .app-shell .main-content :is(.page-header,.page-heading){align-items:flex-start;gap:12px}.app-shell .main-content .page-kicker{font-size:8px}.app-shell .main-content h1{font-size:23px}
 .app-shell .main-content :is(.page-header,.page-heading) .list-actions{width:100%;justify-content:flex-end}
-.app-shell .main-content .workspace-section-tabs{width:100%}
 .workspace-ledger .main-content :is(.list-card,.users-card,.farm-card){padding:0 16px}.workspace-ledger .main-content :is(.list-toolbar,.table-toolbar){padding-block:16px;align-items:stretch}.workspace-ledger .main-content .list-search{max-width:none}
 .workspace-ledger .main-content .request-form{padding:16px}.workspace-ledger .main-content .request-form .form-grid{grid-template-columns:minmax(0,1fr)}
 .workspace-ledger .main-content :is(.mobile-records,.mobile-records .v-table__wrapper){overflow:visible!important}.workspace-ledger .main-content .mobile-records td{padding:0!important}
-.workspace-care .main-content .care-tabs .v-tab{padding-inline:12px;font-size:11px}.workspace-care .main-content .care-list-card{padding:0 16px!important}.workspace-care .main-content .filter-row{padding-block:16px}.workspace-care .main-content .app-data-table td{padding:0!important}
+.app-shell .main-content .section-tabs .v-tab{padding-inline:12px;font-size:11px}.workspace-care .main-content .care-list-card{padding:0 16px!important}.workspace-care .main-content .filter-row{padding-block:16px}.workspace-care .main-content .app-data-table td{padding:0!important}
 .workspace-production .main-content .stage-board{gap:12px}.workspace-production .main-content .stage-heading{padding:14px 12px}.workspace-production .main-content .stage-card{padding:16px 12px}.workspace-production .main-content .stage-heading h2{font-size:13px}
 .workspace-quality .main-content .inspection-workspace{padding:0 16px}.workspace-quality .main-content .quality-filters{padding-block:16px}.workspace-quality .main-content .mobile-records td{padding:0!important}
 .workspace-report .main-content .feeding-report{padding:17px}.workspace-report .main-content .report-filters{padding:13px;grid-template-columns:repeat(2,minmax(0,1fr))}.workspace-report .main-content .report-filters>.v-select{grid-column:1/-1}.workspace-report .main-content .report-summary{gap:18px}.workspace-report .main-content .report-block .mobile-records tbody tr{padding-inline:14px}.workspace-report .main-content .report-block .mobile-records td{white-space:normal}
@@ -309,13 +308,13 @@
 @media(max-width:500px){.workspace-production .main-content .stage-board{grid-template-columns:minmax(0,1fr)}}
 
 /* Care reference: activity tabs, clear working headings, and measurement-led monitoring. */
-.workspace-care .main-content .care-tabs{padding:7px;background:#ffffffb8;border-color:#d1e3e3;border-radius:15px;box-shadow:0 4px 14px #205c6310}
-.workspace-care .main-content .care-tabs .v-slide-group__content{gap:7px}
-.workspace-care .main-content .care-tabs .v-tab{height:76px;min-height:76px;flex:1 0 auto;min-width:145px;padding:10px 18px;border:1px solid #deecea;border-radius:10px!important;background:linear-gradient(135deg,#f1fbfb,#f5faf7);color:#47746b}
-.workspace-care .main-content .care-tabs :is(.v-tab__content,.v-btn__content){display:flex;flex-direction:column;gap:7px}
-.workspace-care .main-content .care-tabs .v-tab .v-icon{margin:0!important;font-size:25px!important;color:#27a591}
-.workspace-care .main-content .care-tabs .v-tab--selected{background:linear-gradient(135deg,#11a293,#08736b);color:white;box-shadow:0 4px 9px #087f6e24;border-color:#109b89}
-.workspace-care .main-content .care-tabs .v-tab--selected .v-icon{color:#d1fff1}
+.app-shell .main-content .section-tabs{padding:7px;background:#ffffffb8;border-color:#d1e3e3;border-radius:15px;box-shadow:0 4px 14px #205c6310}
+.app-shell .main-content .section-tabs .v-slide-group__content{gap:7px}
+.app-shell .main-content .section-tabs .v-tab{height:76px;min-height:76px;flex:1 0 auto;min-width:145px;padding:10px 18px;border:1px solid #deecea;border-radius:10px!important;background:linear-gradient(135deg,#f1fbfb,#f5faf7);color:#47746b}
+.app-shell .main-content .section-tabs :is(.v-tab__content,.v-btn__content){display:flex;flex-direction:column;gap:7px}
+.app-shell .main-content .section-tabs .v-tab .v-icon{margin:0!important;font-size:25px!important;color:#27a591}
+.app-shell .main-content .section-tabs .v-tab--selected{background:linear-gradient(135deg,#11a293,#08736b);color:white;box-shadow:0 4px 9px #087f6e24;border-color:#109b89}
+.app-shell .main-content .section-tabs .v-tab--selected .v-icon{color:#d1fff1}
 .workspace-care .main-content .care-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:24px 0 18px}
 .workspace-care .main-content .care-panel-title{display:flex;align-items:center;gap:11px;min-width:0}.workspace-care .main-content .care-panel-title h2{font-size:17px;margin:0;color:#234e48}
 .workspace-care .main-content .care-panel-icon{display:grid;place-items:center;flex-shrink:0;width:40px;height:40px;border:1px solid #d0e7df;border-radius:11px;background:#e3f5ed;color:#189d81}
@@ -345,8 +344,8 @@
 .workspace-care .main-content .water-chart-plot{flex:1;min-width:0}.workspace-care .main-content .water-chart svg{display:block;width:100%;height:clamp(120px,20vw,245px)}.workspace-care .main-content .water-chart-times{display:flex;justify-content:space-between;gap:8px;color:#7c9586;font-size:10px}.workspace-care .main-content .water-chart-empty{padding:28px 0 12px;font-size:12px;color:#7b9485}
 .workspace-care .main-content .measurement-row{cursor:pointer}.workspace-care .main-content .measurement-row.selected{background:#f1f9f4}.workspace-care .main-content .measurement-list{display:flex;flex-wrap:wrap;gap:5px}.workspace-care .main-content .measurement-list>span{padding:4px 7px;background:#f0f6f3;border:1px solid #e0ece4;border-radius:5px;font-size:10px}
 .workspace-care .main-content :is(.water-metric,.measurement-row):focus-visible{outline:2px solid #0b8972;outline-offset:2px}
-@media(max-width:1100px){.workspace-care .main-content .water-metric-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace-care .main-content .care-tabs .v-tab{min-width:130px}}
-@media(max-width:760px){.workspace-care .main-content .care-tabs{padding:5px}.workspace-care .main-content .care-tabs .v-tab{height:67px;min-height:67px;min-width:113px;padding:9px 12px;font-size:10px}.workspace-care .main-content .care-tabs .v-tab .v-icon{font-size:23px!important}.workspace-care .main-content .care-panel-heading{margin-block:20px 14px;gap:10px;flex-wrap:wrap}.workspace-care .main-content .care-panel-title{gap:8px}.workspace-care .main-content .care-panel-title h2{font-size:15px}.workspace-care .main-content .care-panel-icon{width:34px;height:36px}.workspace-care .main-content .care-panel-heading .list-actions{margin-left:auto!important}.workspace-care .main-content .care-panel-heading .v-btn{padding-inline:10px}.workspace-care .main-content .summary-row{padding-block:12px;gap:12px}.workspace-care .main-content .water-monitor{padding-block:16px}.workspace-care .main-content .water-metric-strip{gap:9px}.workspace-care .main-content .water-metric{padding:13px 10px;gap:8px}.workspace-care .main-content .water-metric>.v-icon{width:28px;height:36px;font-size:22px!important}.workspace-care .main-content .water-metric strong{font-size:22px}.workspace-care .main-content .water-metric span{font-size:10px}.workspace-care .main-content .water-metric small{font-size:9px}.workspace-care .main-content .water-chart-panel{padding:13px}.workspace-care .main-content .water-chart-scale{padding-block:5px 24px;max-width:55px}.workspace-care .main-content .water-chart-times{font-size:9px}.workspace-care .main-content .water-reading-caption{gap:5px}.workspace-care .main-content .water-change-rate{width:110px}.workspace-care .main-content .mobile-records td{padding:0!important}}
+@media(max-width:1100px){.workspace-care .main-content .water-metric-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.app-shell .main-content .section-tabs .v-tab{min-width:130px}}
+@media(max-width:760px){.app-shell .main-content .section-tabs{padding:5px}.app-shell .main-content .section-tabs .v-tab{height:67px;min-height:67px;min-width:113px;padding:9px 12px;font-size:10px}.app-shell .main-content .section-tabs .v-tab .v-icon{font-size:23px!important}.workspace-care .main-content .care-panel-heading{margin-block:20px 14px;gap:10px;flex-wrap:wrap}.workspace-care .main-content .care-panel-title{gap:8px}.workspace-care .main-content .care-panel-title h2{font-size:15px}.workspace-care .main-content .care-panel-icon{width:34px;height:36px}.workspace-care .main-content .care-panel-heading .list-actions{margin-left:auto!important}.workspace-care .main-content .care-panel-heading .v-btn{padding-inline:10px}.workspace-care .main-content .summary-row{padding-block:12px;gap:12px}.workspace-care .main-content .water-monitor{padding-block:16px}.workspace-care .main-content .water-metric-strip{gap:9px}.workspace-care .main-content .water-metric{padding:13px 10px;gap:8px}.workspace-care .main-content .water-metric>.v-icon{width:28px;height:36px;font-size:22px!important}.workspace-care .main-content .water-metric strong{font-size:22px}.workspace-care .main-content .water-metric span{font-size:10px}.workspace-care .main-content .water-metric small{font-size:9px}.workspace-care .main-content .water-chart-panel{padding:13px}.workspace-care .main-content .water-chart-scale{padding-block:5px 24px;max-width:55px}.workspace-care .main-content .water-chart-times{font-size:9px}.workspace-care .main-content .water-reading-caption{gap:5px}.workspace-care .main-content .water-change-rate{width:110px}.workspace-care .main-content .mobile-records td{padding:0!important}}
 
 .workspace-care .main-content .water-chart-panel{padding:22px 22px 16px;background:linear-gradient(180deg,#fff,#fbfefc);border-color:#d6e7df;box-shadow:0 3px 12px #235f4b06}
 .workspace-care .main-content .water-chart-heading h3{font-size:14px;font-weight:700;color:#265b4b}
@@ -443,11 +442,11 @@
   max-width: 100%;
 }
 @media (max-width: 760px) {
-  .workspace-care .main-content .care-tabs .v-slide-group__container {
+  .app-shell .main-content .section-tabs .v-slide-group__container {
     min-width: 0;
     overscroll-behavior-x: contain;
   }
-  .workspace-care .main-content .care-tabs .v-tab {
+  .app-shell .main-content .section-tabs .v-tab {
     flex: 0 0 auto;
     min-width: 110px;
     min-height: 54px;
@@ -469,7 +468,7 @@
 }
 
 @media (max-width: 760px) {
-  .workspace-care .main-content .care-tabs {
+  .workspace-care .main-content .section-tabs {
     position: sticky;
     top: 0;
     z-index: 2;
@@ -567,16 +566,6 @@
 .app-shell:not(.workspace-ponds) .main-content :is(.page-header, .page-heading) > :first-child {
   min-width: 0;
 }
-.workspace-ledger .main-content .workspace-section-tabs {
-  width: 100%;
-  margin-bottom: 16px;
-  border-color: #d8e7e0;
-  background: #fff;
-}
-.workspace-ledger .main-content .workspace-section-tabs .v-tab--selected {
-  background: #e4f4ee;
-  box-shadow: none;
-}
 .app-shell .main-content .alerts-page > .list-card {
   --records-inset: 22px;
   padding: 0 var(--records-inset);
@@ -623,19 +612,19 @@
 }
 
 @media (min-width: 761px) {
-  .workspace-care .main-content .care-tabs {
+  .app-shell .main-content .section-tabs {
     margin-bottom: 18px;
   }
-  .workspace-care .main-content .care-tabs .v-tab {
+  .app-shell .main-content .section-tabs .v-tab {
     min-height: 44px;
     height: 44px;
     padding: 8px 14px;
   }
-  .workspace-care .main-content .care-tabs .v-btn__content {
+  .app-shell .main-content .section-tabs .v-btn__content {
     flex-direction: row;
     gap: 8px;
   }
-  .workspace-care .main-content .care-tabs .v-tab .v-icon {
+  .app-shell .main-content .section-tabs .v-tab .v-icon {
     font-size: 19px !important;
   }
   .workspace-care .main-content .care-panel-heading {

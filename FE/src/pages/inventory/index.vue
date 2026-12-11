@@ -1,11 +1,10 @@
 <script setup>
-import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
+import SearchAutocomplete from '../../components/search/index.vue'
 import { singleFlight } from '../../utils/single-flight.js'
-import InventoryTabs from '../../components/inventory-tabs/index.vue'
+import SectionTabs from '../../components/section-tabs/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import { computed } from 'vue'
 import LoadingIndicator from '../../components/loading/index.vue'
-import AppShell from '../../components/shell/index.vue'
 import { useInventory } from './composables/useInventory.js'
 
 const model = useInventory()
@@ -15,14 +14,13 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
 
 <template>
 
-  <AppShell>
     <section class="supplies-page">
       <header class="page-heading">
         <div class="section-page-title"><div><span class="page-kicker">KHO VẬT TƯ</span><h1>Kho vật tư</h1></div></div>
       <div class="page-actions list-actions">
           <v-btn v-if="canManage && farmId" color="primary" prepend-icon="mdi-plus" @click="openCreate">Thêm vật tư</v-btn></div>
 </header>
-      <InventoryTabs />
+      <SectionTabs section="inventory" />
 
 
       <v-card class="list-card" elevation="0">
@@ -166,7 +164,6 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
       </v-dialog>
 
     </section>
-  </AppShell>
 
 </template>
 

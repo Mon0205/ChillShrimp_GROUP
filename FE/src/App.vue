@@ -1,15 +1,48 @@
 <script setup>
-import { provide, shallowRef } from 'vue'
-import AlertBell from './components/alerts/AlertBell.vue'
-import { useToast } from './composables/toast.js'
+import { computed, provide, ref, shallowRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useDisplay } from 'vuetify'
+import TopBar from './components/layout/TopBar.vue'
+import Sidebar from './components/layout/Sidebar.vue'
+import ChatAssistant from './components/chat/index.vue'
+import { loadFarmContext, useFarmContext } from './composables/farm-context.js'
+import AlertBell from './components/alerts/index.vue'
+import { showToast, useToast } from './composables/toast.js'
 const toast = useToast()
+const route = useRoute()
+const showWorkspace = computed(() => route.meta.auth && !route.meta.standalone)
 const alertBellTarget = shallowRef(null)
 provide('alertBellTarget', alertBellTarget)
+
+const farmContext = useFarmContext()
+const { width } = useDisplay()
+const mobile = computed(() => width.value <= 1000)
+const drawer = ref(!mobile.value)
+const main = ref(null)
+const role = computed(() => farmContext.farms.find(farm => farm.id === farmContext.farmId)?.role)
+
+watch(mobile, value => { drawer.value = !value })
+watch(() => route.path, () => {
+  main.value?.$el.querySelector('.v-main__scroller')?.scrollTo(0, 0)
+}, { flush: 'post' })
+
+watch(showWorkspace, async active => {
+  if (!active) return
+  drawer.value = !mobile.value
+  try { await loadFarmContext() }
+  catch (error) { showToast(error.message, 'error') }
+}, { immediate: true })
 </script>
 
 <template>
   <v-app>
-    <router-view />
+    <v-layout v-if="showWorkspace" class="app-shell" :class="{ 'workspace-ponds': route.path === '/ponds-tanks', 'workspace-ledger': ['/inventory-supplies','/inventory-usage','/inventory-requests','/sales-orders','/customers','/sales-revenue','/sales-cost','/seed-suppliers','/users','/farms'].includes(route.path), 'workspace-care': route.path === '/care-logs', 'workspace-production': route.path === '/seed-batches', 'workspace-quality': route.path === '/quality-checks', 'workspace-report': route.path === '/feeding-report', 'workspace-profile': route.path === '/profile' }">
+      <TopBar :mobile="mobile" @toggle-navigation="drawer = !drawer" />
+      <Sidebar v-model="drawer" :mobile="mobile" :role="role" />
+      <ChatAssistant v-if="farmContext.farmId" :farm-id="farmContext.farmId" />
+      <v-main ref="main" scrollable><v-container class="main-content"><router-view /></v-container></v-main>
+    </v-layout>
+    <router-view v-else />
     <Teleport :to="alertBellTarget || 'body'" :disabled="!alertBellTarget">
       <div v-show="alertBellTarget"><AlertBell /></div>
     </Teleport>
@@ -34,4 +67,11 @@ html, body, #app {
 }
 
 body { background: #f0fdfa; }
+</style>
+
+<style scoped>
+.app-shell{height:100vh;height:100dvh;flex:none;overflow:hidden;color:#203e45;background:#f1f7f5;font-family:var(--workspace-font)}
+.app-shell :deep(.v-main__scroller){min-height:0;overscroll-behavior-y:contain;scrollbar-gutter:stable}
+.main-content{max-width:1500px;min-width:0;padding:28px 28px 45px}
+@media(max-width:760px){.main-content{padding:23px 16px 35px}}
 </style>

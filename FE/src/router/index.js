@@ -30,7 +30,7 @@ const router = createRouter({
     { path: '/set-password', component: SetPasswordPage, meta: { public: true } },
     { path: '/dashboard', component: DashboardPage, meta: { auth: true } },
     { path: '/feeding-report', component: FeedingReportPage, meta: { auth: true, feedingReport: true } },
-    { path: '/select-farm', component: SelectFarmPage, meta: { auth: true } },
+    { path: '/select-farm', component: SelectFarmPage, meta: { auth: true, standalone: true } },
     { path: '/users', component: UsersPage, meta: { auth: true } },
     { path: '/farms', component: FarmsPage, meta: { auth: true } },
     { path: '/ponds-tanks', component: PondsTanksPage, meta: { auth: true } },
