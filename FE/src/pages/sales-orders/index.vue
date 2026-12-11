@@ -4,24 +4,26 @@ import { formatDate, formatDateTime } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import SectionTabs from '../../components/section-tabs/index.vue'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, ref, toRefs, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AppShell from '../../components/shell/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import { useAuth } from '../../composables/auth.js'
+import { useQueryState } from '../../composables/query-state.js'
 import { useFarmContext } from '../../composables/farm-context.js'
 import { api } from '../../services/api.js'
 const context = useFarmContext()
 const auth = useAuth()
 const route = useRoute()
-const router = useRouter()
 const customersMode = computed(() => route.path === '/customers')
 // "Chờ giao" groups the two statuses still waiting for delivery; the dashboard card links here with it.
 const AWAITING_DELIVERY = 'confirmed,partially_delivered'
 const role = computed(() => context.farms.find(f => f.id === context.farmId)?.role)
 const canView = computed(() => Boolean(auth.user?.id) && ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER'].includes(role.value))
 const wholeFarm = computed(() => ['OWNER', 'FARM_MANAGER'].includes(role.value))
-const rows = ref([]), total = ref(0), page = ref(1), pageSize = ref(10), search = ref(''), status = ref('')
+const filters = useQueryState({ search: '', status: '', payment: '', page: 1, pageSize: 10 })
+const { search, page, pageSize } = toRefs(filters)
+const rows = ref([]), total = ref(0)
 const loading = ref(false), saving = ref(false), error = ref(''), actionError = ref('')
 const detail = ref(null), detailLoading = ref(false), detailOpen = ref(false), editor = ref(false), customerEditor = ref(false)
 const form = ref({}), customerForm = ref({}), deliveryRows = ref({}), payment = ref({ amount: '', method: 'cash' }), deliveryNotes = ref(''), paymentNotes = ref(''), reason = ref(''), refundConfirmed = ref(false)
@@ -47,16 +49,15 @@ const statusTabs = [
 // The tab to open from the address (?status=…). A single waiting status opens "Chờ giao";
 // anything unknown falls back to "Tất cả".
 const queryStatus = () => {
-  const value = route.query.status
+  const value = filters.status
   if (typeof value !== 'string') return ''
   if (['confirmed', 'partially_delivered'].includes(value)) return AWAITING_DELIVERY
   return statusTabs.some(tab => tab.value === value) ? value : ''
 }
-status.value = customersMode.value ? '' : queryStatus()
+const status = computed({ get: () => (customersMode.value ? '' : queryStatus()), set: value => { filters.status = value } })
 // "Chỉ đơn còn nợ" (?payment=due): orders that still owe money, whatever their delivery tab.
 // The dashboard's "Còn phải thu" links here with it.
-const queryDue = () => route.query.payment === 'due'
-const dueOnly = ref(!customersMode.value && queryDue())
+const dueOnly = computed({ get: () => !customersMode.value && filters.payment === 'due', set: value => { filters.payment = value ? 'due' : '' } })
 const editorStep = ref(1), detailTab = ref('items')
 const statusColors = { draft: 'default', confirmed: 'info', partially_delivered: 'info', delivered: 'success', completed: 'success', cancelled: 'error' }
 const creatorName = order => order?.creator?.displayName || order?.creator?.email || order?.createdBy || '—'
@@ -232,28 +233,14 @@ function clearScope() {
  Object.values(optionControllers).forEach(controller => controller.abort())
  rows.value = []; total.value = 0; detail.value = null; detailOpen.value = false; editor.value = false; customerEditor.value = false
  customerOptions.value = []; batchOptions.value = []; knownBatches.value = []; knownCustomers.value = []; form.value = {}; customerForm.value = {}; deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; attempts = {}
- editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; customerOptionsLoading.value = false; batchOptionsLoading.value = false; error.value = ''; actionError.value = ''; customerError.value = ''; batchError.value = ''; search.value = ''; status.value = customersMode.value ? '' : queryStatus(); dueOnly.value = !customersMode.value && queryDue(); page.value = 1
+ editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; customerOptionsLoading.value = false; batchOptionsLoading.value = false; error.value = ''; actionError.value = ''; customerError.value = ''; batchError.value = ''
 }
 const listScope = [() => context.farmId, () => role.value, () => context.farms.find(f => f.id === context.farmId)?.area?.id, () => auth.user?.id, () => route.path]
 watch(listScope, clearScope, { flush: 'sync' })
-watch([search, status, dueOnly, pageSize], () => { page.value = 1 }, { flush: 'sync' })
+// Search, tab, "còn nợ" and page size live in the address (useQueryState), which also returns to page 1 when they change;
+// switching farm clears them.
+watch(() => context.farmId, (_, previous) => { if (previous) filters.$reset() })
 watch([...listScope, page, pageSize, search, status, dueOnly], loadList, { immediate: true })
-// Keep the chosen tab and the "còn nợ" filter in the address so they survive a reload and can be linked to.
-function syncQuery(key, value) {
- if (customersMode.value || (route.query[key] || '') === value) return
- const query = { ...route.query }
- if (value) query[key] = value
- else delete query[key]
- router.replace({ query })
-}
-watch(status, (value) => syncQuery('status', value))
-watch(dueOnly, (value) => syncQuery('payment', value ? 'due' : ''))
-watch(() => [route.query.status, route.query.payment], () => {
- if (customersMode.value) return
- const value = queryStatus()
- if (value !== status.value) status.value = value
- if (queryDue() !== dueOnly.value) dueOnly.value = queryDue()
-})
 watch(customerSearch, () => { customerPage.value = 1 }, { flush: 'sync' })
 watch(batchSearch, () => { batchPage.value = 1 }, { flush: 'sync' })
 const reloadCustomers = () => loadOptions('customers', customerSearch.value, customerPage.value, customerOptions, knownCustomers, customerTotal, customerOptionsLoading, customerError)

@@ -4,9 +4,10 @@ import { formatDate } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import Pagination from '../../components/pagination/index.vue'
 import AppShell from '../../components/shell/index.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, toRefs, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
+import { useQueryState } from '../../composables/query-state.js'
 import { api } from '../../services/api.js'
 
 const farmContext = useFarmContext()
@@ -18,9 +19,8 @@ const saving = ref(false)
 const historyLoading = ref(false)
 const detailLoading = ref(false)
 const error = ref('')
-const query = ref('')
-const page = ref(1)
-const limit = ref(10)
+const filters = useQueryState({ search: '', page: 1, limit: 10 })
+const { search: query, page, limit } = toRefs(filters)
 const pagination = ref({ total: 0, pageCount: 0 })
 const supplierDialog = ref(false)
 const detailDialog = ref(false)
@@ -185,9 +185,9 @@ const batchStatus = {
   cancelled: 'Đã hủy',
 }
 
-const filters = [farmId, query, limit]
-watch(filters, () => { page.value = 1 }, { flush: 'sync' })
-watch([...filters, page], loadSuppliers)
+// Changing search/limit already returns to page 1 (see useQueryState); a farm switch does too.
+watch(farmId, (_, previous) => { if (previous) page.value = 1 }, { flush: 'sync' })
+watch([farmId, query, limit, page], loadSuppliers)
 watch(historyPage, loadHistory)
 onMounted(loadPage)
 watch(historySize, () => { if (historyPage.value === 1) loadHistory(); else historyPage.value = 1 })

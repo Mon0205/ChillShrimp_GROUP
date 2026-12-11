@@ -2,19 +2,21 @@
 import { formatDateTime } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import Pagination from '../../components/pagination/index.vue'
-const page = ref(1), pageSize = ref(10)
 import AppShell from '../../components/shell/index.vue'
 import { required, emailRule, codeRule, maxLength } from '../../utils/validation.js'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, toRefs, watch } from 'vue'
 import { useAuth } from '../../composables/auth.js'
 import { loadFarmContext, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
+import { useQueryState } from '../../composables/query-state.js'
+import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
 import { api } from '../../services/api.js'
 
 const auth = useAuth()
 const farmContext = useFarmContext()
 const manageableFarms = computed(() => farmContext.farms.filter(farm => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER'].includes(farm.role)))
-const search = ref('')
+const filters = useQueryState({ search: '', page: 1, pageSize: 10 })
+const { search, page, pageSize } = toRefs(filters)
 const invitations = ref([]), members = ref([])
 const farmId = computed(() => farmContext.farmId)
 const email = ref(''), role = ref(''), areaId = ref('')
@@ -153,7 +155,8 @@ async function createArea(event) {
 }
 const formatDate = (value) => formatDateTime(value)
 const filteredTotal = computed(() => { const term = (search.value || '').toLocaleLowerCase(); return userRows.value.filter(item => [item.email, item.displayName, item.roleLabel].some(value => String(value || '').toLocaleLowerCase().includes(term))).length })
-watch([search, farmId, pageSize], () => { page.value = 1 })
+// Search and page size already return to page 1 (see useQueryState); a farm switch does too.
+watch(farmId, (_, previous) => { if (previous) page.value = 1 })
 </script>
 
 <template>
@@ -168,7 +171,7 @@ watch([search, farmId, pageSize], () => { page.value = 1 })
       <div v-if="!selectedFarm" class="permission-empty">Chức vụ hiện tại không có quyền quản lý người dùng.</div>
       <v-card v-else class="users-card" elevation="0">
         <div class="list-controls">
-          <v-text-field class="list-filter-search" v-model="search" aria-label="Tìm thành viên" placeholder="Tìm thành viên" prepend-inner-icon="mdi-magnify" variant="outlined" density="compact" hide-details clearable />
+          <SearchAutocomplete class="list-filter-search" v-model="search" aria-label="Tìm thành viên" placeholder="Tìm thành viên" variant="outlined" density="compact" hide-details />
         </div>
         <v-data-table class="app-data-table members-table" :search="search || ''" :filter-keys="['email', 'displayName', 'roleLabel']" :headers="tableHeaders" :items="userRows" item-value="id" v-model:page="page" v-model:items-per-page="pageSize" no-data-text="Chưa có người dùng. Nhấn Thêm người dùng để gửi lời mời." items-per-page-text="Số dòng" page-text="{0}–{1} / {2}" no-results-text="Không tìm thấy thành viên phù hợp.">
           <template #item.email="{ item }"><div class="member-identity"><v-avatar color="primary" variant="tonal" rounded="lg" size="36">{{ (item.displayName || item.email).slice(0, 1).toUpperCase() }}</v-avatar><div class="member-copy"><strong>{{ item.displayName && item.displayName !== item.email ? item.displayName : item.email.split('@')[0] }}</strong><span>{{ item.email }}</span></div></div></template>

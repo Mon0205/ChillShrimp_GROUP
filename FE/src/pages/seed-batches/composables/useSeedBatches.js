@@ -1,10 +1,11 @@
 import { formatDate, formatDateTime, toDateInput } from '../../../utils/datetime.js'
 import { useBatchInspection } from './useBatchInspection.js'
 import { useBatchForm } from './useBatchForm.js'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, toRefs, watch } from 'vue'
 
 import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
 import { showToast } from '../../../composables/toast.js'
+import { useQueryState } from '../../../composables/query-state.js'
 import { api } from '../../../services/api.js'
 
 export function useSeedBatches({ groupByStage = false } = {}) {
@@ -18,10 +19,8 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   const saving = ref(false)
   const statusSaving = ref(false)
   const error = ref('')
-  const search = ref('')
-  const statusFilter = ref('')
-  const page = ref(1)
-  const pageSize = ref(10)
+  const filters = useQueryState({ search: '', status: '', page: 1, pageSize: 10 })
+  const { search, status: statusFilter, page, pageSize } = toRefs(filters)
   const pagination = ref({ total: 0, pageCount: 0 })
   const formDialog = ref(false)
   const detailDialog = ref(false)
@@ -224,9 +223,9 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   const { openCreate, openEdit, saveBatch } = useBatchForm({ saving, error, formDialog, formRef, editingBatch, form, emptyForm, canManage, isTechnician, dateOrderError, batchUrl, loadBatches, loadFormOptions, cleanOptional })
 
   watch(farmId, loadFormOptions)
-  const filters = [farmId, search, statusFilter, pageSize]
-  watch(filters, () => { page.value = 1 }, { flush: 'sync' })
-  watch([...filters, page], loadBatches)
+  // Changing search/status/page size already returns to page 1 (see useQueryState); a farm switch does too.
+  watch(farmId, (_, previous) => { if (previous) page.value = 1 }, { flush: 'sync' })
+  watch([farmId, search, statusFilter, pageSize, page], loadBatches)
   onMounted(loadPage)
 
   return { farms, batches, suppliers, tanks, loading, listLoading, saving, statusSaving, error, search, statusFilter, page, pageSize, pagination, formDialog, detailDialog, statusDialog, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, formRef, editingBatch, selectedBatch, form, nextStatus, farmId, selectedFarm, role, canView, canManage, isTechnician, pageCount, statusOptions, speciesOptions, statusNames, speciesNames, requiredRule, batchCodeRules, quantityRules, lengthRule, dateOrderError, transitions, formatDate, formatTimestamp, formatQuantity, aiInspectionStatusNames, aiInspectionStatusClasses, formatInspectionValue, inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, uploadCapturedImage, captureInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection, loadPage, openCreate, openEdit, saveBatch, openDetails, openDetailsById, openStatus, saveStatus, ref }
