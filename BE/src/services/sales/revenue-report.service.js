@@ -275,12 +275,13 @@ export async function getRevenueByBatch({ farmId, from, to, period = 'month' }) 
       WHERE ${inFarm} AND d."created_at" >= ${start} AND d."created_at" < ${end}
       GROUP BY oi."batch_id"
     ), ordered AS (
-      SELECT oi."batch_id", SUM(oi."quantity")::bigint AS "quantity"
+      SELECT oi."batch_id", SUM(CASE WHEN o."cancelled_at" IS NULL THEN oi."quantity" ELSE oi."delivered_quantity" END)::bigint AS "quantity"
       FROM "sales_order_items" oi
       JOIN "sales_orders" o ON o."id" = oi."order_id"
       WHERE ${inFarm} AND o."confirmed_at" >= ${start} AND o."confirmed_at" < ${end}
         AND o."status" NOT IN (${Prisma.join(NOT_ORDER_VALUE_STATUSES)})
       GROUP BY oi."batch_id"
+      HAVING SUM(CASE WHEN o."cancelled_at" IS NULL THEN oi."quantity" ELSE oi."delivered_quantity" END) > 0
     )
     SELECT b."id" AS "batchId", b."batch_code" AS "batchCode", b."status" AS "batchStatus",
            t."code" AS "tankCode", t."name" AS "tankName",

@@ -77,7 +77,8 @@ function saleable(batch) {
 }
 async function refreshStatus(tx,order) {
   const current=await tx.salesOrder.findUnique({where:{id:order.id},include})
-  const all=current.items.every(item=>item.deliveredQuantity===item.quantity)
+  // A closed order (cancelledAt set) has nothing left to deliver, although it keeps the quantities that were ordered.
+  const all=Boolean(current.cancelledAt)||current.items.every(item=>item.deliveredQuantity===item.quantity)
   const paid=current.payments.reduce((sum,payment)=>sum.plus(payment.amount),decimal(0))
   const status=all?(paid.gte(current.totalAmount)?'completed':'delivered'):current.items.some(item=>item.deliveredQuantity>0)?'partially_delivered':'confirmed'
   await tx.salesOrder.update({where:{id:current.id},data:{status}})
@@ -191,17 +192,18 @@ export async function cancelSalesOrder(operation) {
 }
 // Amounts in the notes and the messages are written the way the screens show them: 70.000, not 70000.00.
 const vnd=value=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:2}).format(value.toNumber())
-// Ends a part-delivered order whose rest will not be delivered: the order shrinks to what was delivered, the fish held
-// for the rest go back to the lot, and money taken beyond the new total counts as handed back. Revenue does not move:
-// it comes from the deliveries, which are left alone. There is no column for who closed it or why, so a line is added to the notes.
+// Ends a part-delivered order whose rest will not be delivered: the lines keep what was ordered, the order is worth
+// only what was delivered, the fish held for the rest go back to the lot, and money taken beyond the new total counts as handed back. Revenue does not move:
+// it comes from the deliveries, which are left alone. Closing is cancelling the rest, so who, when and why go into the
+// cancel columns (a line is also added to the notes). A closed order has cancelledAt while its status is not 'cancelled':
+// look for really cancelled orders by status, never by cancelledAt.
 export async function closeSalesOrder(operation) {
   role(operation,true);const input=normalizeClose(operation.input)
   const result=await transaction(async tx=>{
     const order=await lockOrder(tx,operation)
     if(order.status!=='partially_delivered') throw createHttpError(409,'Chỉ đóng được phiếu đã giao một phần. Phiếu chưa giao thì dùng Hủy đơn.')
     const batches=await lockBatches(tx,operation,order.items.map(item=>item.batchId))
-    const kept=order.items.filter(item=>item.deliveredQuantity>0)
-    const newTotal=kept.reduce((sum,item)=>sum.plus(item.unitPrice.mul(item.deliveredQuantity)),decimal(0))
+    const newTotal=order.items.reduce((sum,item)=>sum.plus(item.unitPrice.mul(item.deliveredQuantity)),decimal(0))
     const paid=order.payments.reduce((sum,payment)=>sum.plus(payment.amount),decimal(0))
     const surplus=paid.minus(newTotal)
     if(surplus.gt(0)&&!input.refundAcknowledged) throw createHttpError(400,`Số tiền đã thu vượt giá trị đã giao ${vnd(surplus)} đ: cần xác nhận hoàn lại phần dư để đóng phiếu.`)
@@ -212,13 +214,11 @@ export async function closeSalesOrder(operation) {
       const batch=batches.get(item.batchId)
       if(batch.reservedQuantity<drop) throw createHttpError(409,'Lượng giữ của lô không khớp với phiếu; tải lại và thử lại.')
       await tx.seedBatch.update({where:{id:item.batchId},data:{reservedQuantity:{decrement:drop}}})
-      if(item.deliveredQuantity===0) await tx.salesOrderItem.delete({where:{id:item.id}})
-      else await tx.salesOrderItem.update({where:{id:item.id},data:{quantity:item.deliveredQuantity,lineTotal:item.unitPrice.mul(item.deliveredQuantity)}})
       dropped.push(`${drop.toLocaleString('vi-VN')} con lô ${batch.batchCode}`)
     }
     const when=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'}).format(new Date())
     const line=`[Đóng đơn giao thiếu ${when} bởi ${operation.actor.email||operation.actor.id}] Lý do: ${input.reason}. Bỏ ${dropped.join(', ')}.${surplus.gt(0)?` Hoàn lại ${vnd(surplus)} đ.`:''}`
-    await tx.salesOrder.update({where:{id:order.id},data:{totalAmount:newTotal,notes:order.notes?`${order.notes}\n${line}`:line}})
+    await tx.salesOrder.update({where:{id:order.id},data:{totalAmount:newTotal,cancelledBy:operation.actor.id,cancelledAt:new Date(),cancellationReason:input.reason,notes:order.notes?`${order.notes}\n${line}`:line}})
     await refreshStatus(tx,order)
     return replyOrder(tx,operation)
   })

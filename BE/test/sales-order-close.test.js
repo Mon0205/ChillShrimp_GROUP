@@ -2,7 +2,7 @@ import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Prisma } from '@prisma/client'
 import { resetPrismaClientForTests, setPrismaClientForTests } from '../src/config/prisma.js'
-import { closeSalesOrder } from '../src/services/sales/sales.service.js'
+import { closeSalesOrder, createSalesPayment } from '../src/services/sales/sales.service.js'
 
 afterEach(() => resetPrismaClientForTests())
 
@@ -27,6 +27,8 @@ function setup({ status = 'partially_delivered', notes = null, items, payments =
   const view = () => ({ ...state.order, items: state.order.items.map((item) => ({ ...item, batch: { tank: {} } })), creator: null })
   const client = {
     $queryRaw: async () => [],
+    $executeRaw: async () => 0,
+    salesPayment: { findUnique: async () => null, create: async ({ data }) => { state.order.payments.push({ amount: dec(data.amount) }) } },
     $transaction: async (run) => {
       const before = { order: { ...state.order, items: state.order.items.map((item) => ({ ...item })) }, lots: JSON.parse(JSON.stringify(state.lots)) }
       try { return await run(client) }
@@ -56,26 +58,31 @@ const close = (input = { reason: 'Tôm chết, khách bỏ phần còn lại', r
 
 const oneLot = (over = {}) => setup({ items: [{ lot: LOT_A, quantity: 1000, delivered: 300, price: '0.2' }], lots: { [LOT_A]: { code: 'LOT-A', reserved: 700 } }, ...over })
 
-test('the order shrinks to what was delivered, the rest is let go and the status follows', async () => {
+test('the value shrinks to what was delivered, the ordered quantity is kept, the rest is let go', async () => {
   const state = oneLot()
   const shown = await close()
   assert.equal(state.order.items.length, 1)
-  assert.equal(state.order.items[0].quantity, 300)
-  assert.equal(state.order.items[0].lineTotal.toString(), '60')
+  assert.equal(state.order.items[0].quantity, 1000)
+  assert.equal(state.order.items[0].lineTotal.toString(), '200')
   assert.equal(state.order.totalAmount.toString(), '60')
   assert.equal(state.lots[LOT_A].reservedQuantity, 0)
   assert.equal(shown.status, 'delivered')
   assert.equal(shown.totalAmount, '60')
+  // Closing is cancelling the rest: who, when and why are kept in the cancel columns, the status is not 'cancelled'.
+  assert.equal(state.order.cancelledBy, 'u')
+  assert.ok(state.order.cancelledAt instanceof Date)
+  assert.equal(state.order.cancellationReason, 'Tôm chết, khách bỏ phần còn lại')
 })
 
-test('a line nothing was delivered on is removed, and a fully delivered line is left as it is', async () => {
+test('a line nothing was delivered on stays on the order, and its fish are let go', async () => {
   const state = setup({
     items: [{ lot: LOT_A, quantity: 500, delivered: 500, price: '0.2' }, { lot: LOT_B, quantity: 400, delivered: 0, price: '0.3' }],
     lots: { [LOT_A]: { code: 'LOT-A', reserved: 0 }, [LOT_B]: { code: 'LOT-B', reserved: 400 } },
   })
   await close()
-  assert.deepEqual(state.order.items.map((item) => item.batchId), [LOT_A])
-  assert.equal(state.order.items[0].quantity, 500)
+  assert.deepEqual(state.order.items.map((item) => item.batchId), [LOT_A, LOT_B])
+  assert.deepEqual(state.order.items.map((item) => item.quantity), [500, 400])
+  assert.equal(state.order.totalAmount.toString(), '100')
   assert.equal(state.lots[LOT_B].reservedQuantity, 0)
   assert.equal(state.lots[LOT_A].reservedQuantity, 0)
 })
@@ -112,6 +119,7 @@ test('only a part-delivered order can be closed; the others are refused and noth
     await assert.rejects(close(), { status: 409 })
     assert.equal(state.writes, 0, status)
     assert.equal(state.lots[LOT_A].reservedQuantity, 700, status)
+    assert.equal(state.order.cancelledAt, undefined, status)
   }
 })
 
@@ -131,7 +139,7 @@ test('a reason is needed, and it cannot be too long', async () => {
   assert.equal(state.writes, 0)
 })
 
-for (const failOn of ['lot.update', 'item.update', 'order.update']) {
+for (const failOn of ['lot.update', 'order.update']) {
   test(`if ${failOn} fails nothing is changed`, async () => {
     const state = oneLot({ payments: ['10'] })
     state.failOn = failOn
@@ -141,6 +149,7 @@ for (const failOn of ['lot.update', 'item.update', 'order.update']) {
     assert.equal(state.lots[LOT_A].reservedQuantity, 700)
     assert.equal(state.order.status, 'partially_delivered')
     assert.equal(state.order.notes, null)
+    assert.equal(state.order.cancelledAt, undefined)
   })
 }
 
@@ -151,6 +160,17 @@ test('closing twice: the second try is refused', async () => {
   await assert.rejects(close(), { status: 409 })
   assert.equal(state.writes, writes)
   assert.equal(state.lots[LOT_A].reservedQuantity, 0)
+})
+
+test('a payment after closing completes the order instead of reopening it', async () => {
+  const state = oneLot({ payments: ['20'] })
+  await close({ reason: 'x' })
+  const shown = await createSalesPayment({
+    farmId: FARM, orderId: ORDER, membership: { role: 'OWNER', areaId: null }, actor: { id: 'u' }, filters: {},
+    input: { idempotencyKey: '88888888-8888-4888-8888-888888888888', amount: '40', method: 'cash' },
+  })
+  assert.equal(shown.status, 'completed')
+  assert.equal(state.order.items[0].quantity, 1000)
 })
 
 test('who, when, why and what was let go are written in the notes, after the old notes', async () => {
