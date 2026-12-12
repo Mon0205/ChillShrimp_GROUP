@@ -6,6 +6,7 @@ import { loadFarmContext, selectFarm, useFarmContext } from '../../../composable
 import { showToast } from '../../../composables/toast.js'
 import { useQueryState } from '../../../composables/query-state.js'
 import { api } from '../../../services/api.js'
+import { formatNumber as formatGrouped } from '../../../utils/number.js'
 
 export function useInventory() {
   const farmContext = useFarmContext()
@@ -90,7 +91,7 @@ export function useInventory() {
   }
 
   function farmUrl(path = '') { return `/farms/${encodeURIComponent(farmId.value)}${path}` }
-  function formatNumber(value, digits = 3) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: digits }) }
+  function formatNumber(value, digits = 3) { return formatGrouped(value || 0, { maximumFractionDigits: digits }) }
 
   async function loadFarms() {
     await loadFarmContext()

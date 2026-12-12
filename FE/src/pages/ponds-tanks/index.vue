@@ -9,6 +9,7 @@ import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/f
 import { showToast } from '../../composables/toast.js'
 import { useQueryState } from '../../composables/query-state.js'
 import { api } from '../../services/api.js'
+import { formatNumber } from '../../utils/number.js'
 
 const farmContext = useFarmContext()
 const farms = ref([])
@@ -215,7 +216,7 @@ async function saveTank() {
 }
 
 function formatVolume(value) {
-  return `${Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} m³`
+  return `${formatNumber(value, { maximumFractionDigits: 3 })} m³`
 }
 
 watch(farmId, async () => {

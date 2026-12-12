@@ -1,3 +1,4 @@
+import { formatNumber } from './number.js'
 // Excel (.xlsx) export for the report pages, written without a library: an .xlsx file is a zip of a few XML
 // files, and the zip can simply store them uncompressed.
 //
@@ -83,7 +84,7 @@ export function sheetXml(blocks) {
     const body = [...(block.rows || []), ...(block.total ? [block.total] : [])]
     body.forEach((row, r) => {
       const total = block.total && r === body.length - 1
-      row.forEach((value, i) => measure(i, typeof value === 'number' ? value.toLocaleString('vi-VN') : value))
+      row.forEach((value, i) => measure(i, typeof value === 'number' ? formatNumber(value) : value))
       addRow(row.map((value) => {
         const number = typeof value === 'number' && Number.isFinite(value)
         const kind = !number ? 'Text' : Number.isInteger(value) ? 'Int' : 'Dec'

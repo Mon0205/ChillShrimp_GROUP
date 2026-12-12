@@ -12,6 +12,7 @@ import { useAuth } from '../../composables/auth.js'
 import { useQueryState } from '../../composables/query-state.js'
 import { useFarmContext } from '../../composables/farm-context.js'
 import { api } from '../../services/api.js'
+import { formatNumber } from '../../utils/number.js'
 const context = useFarmContext()
 const auth = useAuth()
 const route = useRoute()
@@ -62,7 +63,7 @@ const editorStep = ref(1), detailTab = ref('items')
 const statusColors = { draft: 'default', confirmed: 'info', partially_delivered: 'info', delivered: 'success', completed: 'success', cancelled: 'error' }
 const creatorName = order => order?.creator?.displayName || order?.creator?.email || order?.createdBy || '—'
 const initials = name => String(name || '').trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase()
-const quantity = value => Number(value || 0).toLocaleString('vi-VN')
+const quantity = value => formatNumber(value || 0)
 const orderedQuantity = order => (order?.items || []).reduce((sum, item) => sum + item.quantity, 0)
 const deliveredQuantity = order => (order?.items || []).reduce((sum, item) => sum + item.deliveredQuantity, 0)
 const deliveryPercent = order => orderedQuantity(order) ? Math.min(100, deliveredQuantity(order) / orderedQuantity(order) * 100) : 0
@@ -106,7 +107,7 @@ let attempts = {}
 let actionStatus = 0
 const root = () => `/farms/${encodeURIComponent(context.farmId)}`
 const resource = () => customersMode.value ? 'customers' : 'sales-orders'
-const money = value => { if (value == null) return '—'; const [whole, fraction] = String(value).split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${fraction ? ',' + fraction : ''} đ` }
+const money = value => { if (value == null) return '—'; const [whole, fraction] = String(value).split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}${fraction ? '.' + fraction : ''} đ` }
 const date = value => formatDateTime(value)
 const positive = value => /^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= 2147483647
 const decimal = value => /^\d{1,16}(\.\d{1,2})?$/.test(String(value))

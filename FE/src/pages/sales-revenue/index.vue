@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { api } from '../../services/api.js'
 import { downloadXlsx } from '../../utils/xlsx.js'
+import { formatNumber } from '../../utils/number.js'
 
 // Revenue tab (spec: docs/superpowers/specs/2026-11-21-revenue-report-design.md; layout follows the
 // "Doanh thu" sketches on the dashboard design canvas). Owner and farm manager only. Revenue =
@@ -82,8 +83,8 @@ const rangeError = computed(() => {
   return ''
 })
 
-const money = (value) => `${Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} đ`
-const count = (value) => Number(value || 0).toLocaleString('vi-VN')
+const money = (value) => `${formatNumber(value || 0, { maximumFractionDigits: 0 })} đ`
+const count = (value) => formatNumber(value || 0)
 const monthLabel = (key) => { const [year, month, day] = key.split('-'); return day ? `${day}/${month}/${year}` : `${month}/${year}` }
 // One column of the chart and one row of the table: a month, a day or a week (named by its Monday).
 const sundayOf = (monday) => new Date(Date.parse(`${monday}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10)
@@ -94,8 +95,8 @@ const perFish = (revenue, quantity) => (Number(quantity) > 0 ? `${money(Number(r
 // Short amounts for chart labels: "248 tr", "1.050 tr".
 function shortMoney(value) {
   const number = Number(value || 0)
-  if (number >= 1e6) return `${(number / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: number >= 1e7 ? 0 : 1 })} tr`
-  if (number >= 1e3) return `${(number / 1e3).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} nghìn`
+  if (number >= 1e6) return `${formatNumber(number / 1e6, { maximumFractionDigits: number >= 1e7 ? 0 : 1 })} tr`
+  if (number >= 1e3) return `${formatNumber(number / 1e3, { maximumFractionDigits: 0 })} nghìn`
   return count(number)
 }
 // The axis top is the next "round" value above the highest bar, so bars keep their scale.

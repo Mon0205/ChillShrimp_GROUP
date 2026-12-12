@@ -10,6 +10,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
+import { formatNumber } from '../../../utils/number.js'
 
 const props = defineProps({ tankId: { type: String, default: '' } })
 const measurements = [
@@ -141,7 +142,7 @@ function emptyForm() {
 }
 
 function farmUrl(suffix = '') { return `/farms/${encodeURIComponent(farmId.value)}${suffix}` }
-function formatValue(value) { return value === null || value === undefined ? null : Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) }
+function formatValue(value) { return value === null || value === undefined ? null : formatNumber(value, { maximumFractionDigits: 3 }) }
 function measuredValues(log) {
   return measurements.filter(({ key }) => log[key] !== null && log[key] !== undefined && log[key] !== '').map((metric) => `${metric.title}: ${formatValue(log[metric.key])}${metric.unit ? ` ${metric.unit}` : ''}`)
 }

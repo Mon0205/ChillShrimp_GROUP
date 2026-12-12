@@ -9,6 +9,7 @@ import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/f
 import { showToast } from '../../composables/toast.js'
 import { useQueryState } from '../../composables/query-state.js'
 import { api } from '../../services/api.js'
+import { formatNumber as formatGrouped } from '../../utils/number.js'
 
 const farmContext = useFarmContext()
 const farms = ref([])
@@ -22,7 +23,7 @@ const pagination = ref({ total: 0, pageCount: 1 })
 
 const farmId = computed({ get: () => farmContext.farmId, set: selectFarm })
 function farmUrl(path = '') { return `/farms/${encodeURIComponent(farmId.value)}${path}` }
-function formatNumber(value) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) }
+function formatNumber(value) { return formatGrouped(value || 0, { maximumFractionDigits: 3 }) }
 
 async function loadFarms() {
   await loadFarmContext()

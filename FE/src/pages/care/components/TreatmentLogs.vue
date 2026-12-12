@@ -8,6 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
+import { formatNumber as formatGrouped } from '../../../utils/number.js'
 
 const props = defineProps({ tankId: { type: String, default: '' } })
 const farmContext = useFarmContext()
@@ -40,7 +41,7 @@ function emptyForm() {
   return { tankId: '', supplyId: '', productName: '', amount: '', unit: '', purpose: '', performedAt: toDateTimeInput(), notes: '' }
 }
 function farmUrl(suffix = '') { return `/farms/${encodeURIComponent(farmId.value)}${suffix}` }
-function formatNumber(value) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) }
+function formatNumber(value) { return formatGrouped(value || 0, { maximumFractionDigits: 3 }) }
 
 async function loadFarms() {
   await loadFarmContext()

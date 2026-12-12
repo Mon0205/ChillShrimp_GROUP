@@ -196,7 +196,7 @@ test('if the lot holds less than the order says, the close is refused instead of
 
 test('amounts and counts are written with thousands separators, as the screens show them', async () => {
   const state = setup({ items: [{ lot: LOT_A, quantity: 5000, delivered: 300, price: '100' }], payments: ['500000'], lots: { [LOT_A]: { code: 'LOT-A', reserved: 4700 } } })
-  await assert.rejects(close({ reason: 'x' }), { status: 400, message: /vượt giá trị đã giao 470\.000 đ/ })
+  await assert.rejects(close({ reason: 'x' }), { status: 400, message: /vượt giá trị đã giao 470\s000 đ/ })
   await close({ reason: 'Tôm chết', refundAcknowledged: true })
-  assert.match(state.order.notes, /Bỏ 4\.700 con lô LOT-A\. Hoàn lại 470\.000 đ\.$/)
+  assert.match(state.order.notes, /Bỏ 4\s700 con lô LOT-A\. Hoàn lại 470\s000 đ\.$/)
 })

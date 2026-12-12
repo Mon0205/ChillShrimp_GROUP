@@ -7,6 +7,7 @@ import { loadFarmContext, selectFarm, useFarmContext } from '../../../composable
 import { showToast } from '../../../composables/toast.js'
 import { useQueryState } from '../../../composables/query-state.js'
 import { api } from '../../../services/api.js'
+import { formatNumber } from '../../../utils/number.js'
 
 export function useSeedBatches({ groupByStage = false } = {}) {
   const farmContext = useFarmContext()
@@ -92,7 +93,7 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   const formatTimestamp = (value) => formatDateTime(value)
 
   function formatQuantity(value) {
-    return Number(value || 0).toLocaleString('vi-VN')
+    return formatNumber(value || 0)
   }
 
   function inspectionUrl(batchId) {
@@ -109,7 +110,7 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   function formatInspectionValue(value, digits = 2) {
     if (value === null || value === undefined || value === '') return '—'
     const number = Number(value)
-    return Number.isFinite(number) ? number.toLocaleString('vi-VN', { maximumFractionDigits: digits }) : '—'
+    return Number.isFinite(number) ? formatNumber(number, { maximumFractionDigits: digits }) : '—'
   }
 
   async function loadFarms() {

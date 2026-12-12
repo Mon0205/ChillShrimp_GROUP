@@ -10,6 +10,7 @@ import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/f
 import { showToast } from '../../composables/toast.js'
 import { useQueryState } from '../../composables/query-state.js'
 import { api } from '../../services/api.js'
+import { formatNumber } from '../../utils/number.js'
 
 const farmContext = useFarmContext()
 const farms = ref([])
@@ -45,7 +46,7 @@ const positiveQuantity = (value) => Number.isFinite(Number(value)) && Number(val
 const required = (value) => Boolean(value) || 'Trường này là bắt buộc.'
 
 function farmUrl(path) { return `/farms/${encodeURIComponent(farmId.value)}${path}` }
-function quantity(value) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) }
+function quantity(value) { return formatNumber(value || 0, { maximumFractionDigits: 3 }) }
 function dateTime(value) { return formatDateTime(value) }
 
 async function load() {

@@ -6,6 +6,7 @@ import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
 import { uuid, text, fields, statuses, pagination, normalizeCustomer, normalizeOrder, normalizeDelivery, normalizePayment, normalizeClose } from '../../utils/sales.validation.js'
 import { findOwingOrderIds } from './revenue-report.service.js'
+import { formatNumber } from '../../utils/number.js'
 
 const actor = { select: { id: true, displayName: true, email: true } }
 const include = {
@@ -190,8 +191,8 @@ export async function cancelSalesOrder(operation) {
   })
   return result
 }
-// Amounts in the notes and the messages are written the way the screens show them: 70.000, not 70000.00.
-const vnd=value=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:2}).format(value.toNumber())
+// Amounts in the notes and the messages are written the way the screens show them: 70 000, not 70000.00.
+const vnd=value=>formatNumber(value.toNumber(),{maximumFractionDigits:2})
 // Ends a part-delivered order whose rest will not be delivered: the lines keep what was ordered, the order is worth
 // only what was delivered, the fish held for the rest go back to the lot, and money taken beyond the new total counts as handed back. Revenue does not move:
 // it comes from the deliveries, which are left alone. Closing is cancelling the rest, so who, when and why go into the
@@ -214,7 +215,7 @@ export async function closeSalesOrder(operation) {
       const batch=batches.get(item.batchId)
       if(batch.reservedQuantity<drop) throw createHttpError(409,'Lượng giữ của lô không khớp với phiếu; tải lại và thử lại.')
       await tx.seedBatch.update({where:{id:item.batchId},data:{reservedQuantity:{decrement:drop}}})
-      dropped.push(`${drop.toLocaleString('vi-VN')} con lô ${batch.batchCode}`)
+      dropped.push(`${formatNumber(drop)} con lô ${batch.batchCode}`)
     }
     const when=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'}).format(new Date())
     const line=`[Đóng đơn giao thiếu ${when} bởi ${operation.actor.email||operation.actor.id}] Lý do: ${input.reason}. Bỏ ${dropped.join(', ')}.${surplus.gt(0)?` Hoàn lại ${vnd(surplus)} đ.`:''}`
