@@ -11,3 +11,10 @@ export async function createSeedBatch(req, res) {
   })
   return sendData(res, result, 201)
 }
+
+export async function createSeedBatches(req, res) {
+  const result = await seedBatchService.createSeedBatches({
+    membership: req.membership, farmId: req.params.farmId, input: req.body,
+  })
+  return sendData(res, result, 201)
+}

@@ -320,48 +320,53 @@ onBeforeUnmount(() => {
        </section>
 
        <section v-else-if="editorStep === 2" aria-label="Các lô giống trong đơn">
-        <div class="sale-line-list">
-         <div class="sale-line sale-line-header" aria-hidden="true">
-          <span>#</span><span>Lô giống</span><span>Số con</span><span>Đơn giá (đ)</span><span>Thành tiền</span><span></span>
-         </div>
-         <article v-for="(item, index) in form.items" :key="item.key" class="sale-line">
-          <span class="sale-line-number">{{ index + 1 }}</span>
-          <div class="sale-line-batch">
-           <span class="sale-line-label">Lô giống</span>
-           <SalesLookup
-            :aria-label="`Lô giống dòng ${index + 1}`" placeholder="Tìm theo mã lô"
-            :endpoint="root() + '/sales-orders/batches'" :item="selectedBatch(item.batchId)" :item-title="batchTitle"
-            :disabled="saving" variant="outlined" density="compact"
-            :menu-props="{ contentClass: 'sale-batch-options', maxHeight: 270 }"
-            @select="chooseBatch(item, $event)"
-           >
-            <template #item="{ item: batch, props: optionProps }">
-             <v-list-item v-bind="optionProps" role="option" :title="batch.batchCode" :subtitle="batch.tank?.name">
-              <template v-if="batch.availableQuantity != null" #append>
-               <span class="sale-batch-available">{{ quantity(batch.availableQuantity) }} con</span>
-              </template>
-             </v-list-item>
-            </template>
-           </SalesLookup>
-          </div>
-          <div>
-           <span class="sale-line-label">Số con</span>
-           <v-text-field v-model="item.quantity" :aria-label="`Số con dòng ${index + 1}`"
-            inputmode="numeric" :disabled="saving" variant="outlined" density="compact" hide-details />
-          </div>
-          <div>
-           <span class="sale-line-label">Đơn giá (đ)</span>
-           <v-text-field v-model="item.unitPrice" :aria-label="`Đơn giá dòng ${index + 1}`"
-            inputmode="decimal" :disabled="saving" variant="outlined" density="compact" hide-details />
-          </div>
-          <div class="sale-line-amount">
-           <span class="sale-line-label">Thành tiền</span>
-           <strong>{{ money(lineAmount(item)) }}</strong>
-          </div>
-          <v-btn class="sale-line-remove" type="button" icon="mdi-close" variant="text" size="small"
-           :disabled="saving || form.items.length === 1" :aria-label="`Xóa lô dòng ${index + 1}`" @click="form.items.splice(index, 1)" />
-         </article>
-        </div>
+        <v-table class="sale-line-sheet" density="compact">
+         <thead>
+          <tr>
+           <th scope="col" class="sale-sheet-index">#</th>
+           <th scope="col" class="sale-sheet-batch">Lô giống</th>
+           <th scope="col" class="sale-sheet-value">Số con</th>
+           <th scope="col" class="sale-sheet-value">Đơn giá (đ)</th>
+           <th scope="col" class="sale-sheet-number">Thành tiền</th>
+           <th scope="col" class="sale-sheet-action"><span class="sr-only">Thao tác</span></th>
+          </tr>
+         </thead>
+         <tbody>
+          <tr v-for="(item, index) in form.items" :key="item.key">
+           <th scope="row" class="sale-sheet-index">{{ index + 1 }}</th>
+           <td>
+            <SalesLookup
+             class="sale-sheet-lookup" :aria-label="`Lô giống dòng ${index + 1}`" placeholder="Tìm theo mã lô"
+             :endpoint="root() + '/sales-orders/batches'" :item="selectedBatch(item.batchId)" :item-title="batchTitle"
+             :disabled="saving" variant="plain" density="compact"
+             :menu-props="{ contentClass: 'sale-batch-options', maxHeight: 270 }"
+             @select="chooseBatch(item, $event)"
+            >
+             <template #item="{ item: batch, props: optionProps }">
+              <v-list-item v-bind="optionProps" role="option" :title="batch.batchCode" :subtitle="batch.tank?.name">
+               <template v-if="batch.availableQuantity != null" #append>
+                <span class="sale-batch-available">{{ quantity(batch.availableQuantity) }} con</span>
+               </template>
+              </v-list-item>
+             </template>
+            </SalesLookup>
+           </td>
+           <td>
+            <input v-model="item.quantity" class="sale-sheet-input sale-sheet-number" :aria-label="`Số con dòng ${index + 1}`"
+             type="text" inputmode="numeric" :disabled="saving" />
+           </td>
+           <td>
+            <input v-model="item.unitPrice" class="sale-sheet-input sale-sheet-number" :aria-label="`Đơn giá dòng ${index + 1}`"
+             type="text" inputmode="decimal" :disabled="saving" />
+           </td>
+           <td class="sale-sheet-number sale-sheet-total">{{ money(lineAmount(item)) }}</td>
+           <td class="sale-sheet-action">
+            <v-btn type="button" icon="mdi-close" variant="text" size="small"
+             :disabled="saving || form.items.length === 1" :aria-label="`Xóa lô dòng ${index + 1}`" @click="form.items.splice(index, 1)" />
+           </td>
+          </tr>
+         </tbody>
+        </v-table>
         <v-btn class="sale-add-line" type="button" variant="text" color="primary" prepend-icon="mdi-plus"
          :disabled="saving || form.items.length >= 100" @click="form.items.push(newDraftLine())">
          Thêm lô giống
@@ -545,46 +550,94 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-.sale-line-list {
+.sale-line-sheet {
   border: 1px solid var(--sale-line);
-  border-radius: 11px;
+  border-radius: 12px;
 }
 
-.sale-line {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 2.6fr) minmax(72px, 0.85fr) minmax(84px, 0.9fr) minmax(86px, 0.9fr) 32px;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 10px;
+.sale-line-sheet :deep(table) {
+  min-width: 610px;
 }
 
-.sale-line + .sale-line {
-  border-top: 1px solid var(--sale-line);
+.sale-line-sheet :deep(:is(th, td)) {
+  border-right: 1px solid var(--sale-line);
+  border-bottom: 1px solid var(--sale-line);
 }
 
-.sale-line-header {
-  padding-block: 8px;
-  border-radius: 10px 10px 0 0;
-  background: var(--sale-tint);
-  color: var(--sale-muted);
-  font-size: 0.8rem;
+.sale-line-sheet :deep(tr > :last-child) {
+  border-right: 0;
+}
+
+.sale-line-sheet :deep(tbody tr:last-child > *) {
+  border-bottom: 0;
+}
+
+.sale-line-sheet :deep(th) {
+  background-color: rgb(var(--v-theme-surface));
+  box-shadow: inset 0 0 0 999px var(--sale-tint);
   font-weight: 650;
+  white-space: nowrap;
 }
 
-.sale-line-header > :first-child {
+.sale-line-sheet :deep(tbody td) {
+  padding: 0;
+}
+
+.sale-line-sheet :deep(.sale-sheet-index),
+.sale-line-sheet :deep(.sale-sheet-action) {
+  width: 42px;
+  padding: 0 6px;
   text-align: center;
 }
 
-.sale-line-header > :nth-child(5) {
+.sale-sheet-batch {
+  width: 42%;
+  min-width: 210px;
+}
+
+.sale-sheet-value {
+  width: 14%;
+  min-width: 90px;
+}
+
+.sale-line-sheet :deep(.sale-sheet-number) {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-.sale-line-label {
-  display: none;
+.sale-line-sheet :deep(.sale-sheet-total) {
+  padding-inline: 14px;
+  white-space: nowrap;
 }
 
-.sale-line-batch :deep(.v-field__append-inner) {
+.sale-line-sheet td:not(.sale-sheet-action):focus-within {
+  background-color: rgba(var(--v-theme-primary), 0.12);
+}
+
+.sale-sheet-input {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.sale-sheet-lookup {
+  padding-inline: 10px;
+}
+
+.sale-sheet-lookup :deep(.v-field) {
+  background: transparent !important;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.sale-sheet-lookup :deep(.v-field__append-inner) {
   display: none;
 }
 
@@ -617,32 +670,15 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.sale-line-number {
-  color: var(--sale-muted);
-  font-size: 0.78rem;
-  text-align: center;
-}
-
-.sale-line-amount,
 .sale-footer-total {
   display: grid;
   gap: 3px;
 }
 
-.sale-line-amount {
-  text-align: right;
-}
-
-.sale-line-amount span,
 .sale-footer-total span,
 .sale-review-summary dt {
   color: var(--sale-muted);
   font-size: 0.75rem;
-}
-
-.sale-line-amount strong {
-  font-size: 0.84rem;
-  overflow-wrap: anywhere;
 }
 
 .sale-review-summary {
@@ -723,40 +759,6 @@ onBeforeUnmount(() => {
 
   .sale-customer-fields {
     grid-template-columns: 1fr;
-  }
-
-  .sale-line {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .sale-line-header {
-    display: none;
-  }
-
-  .sale-line-label {
-    display: block;
-    margin-bottom: 3px;
-    color: var(--sale-muted);
-    font-size: 0.75rem;
-  }
-
-  .sale-line-batch, .sale-line-amount {
-    grid-column: 1 / -1;
-  }
-
-  .sale-line-number {
-    text-align: left;
-    padding-inline-start: 6px;
-  }
-
-  .sale-line-amount {
-    display: flex;
-    justify-content: space-between;
-  }
-
-  .sale-line-remove {
-    grid-area: 1 / 2;
-    justify-self: end;
   }
 
   .sale-review-summary {
