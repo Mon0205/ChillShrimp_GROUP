@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { requireAuth, requireFarmManager } from '../../../middlewares/auth.middleware.js'
 import { registerListCustomers, registerListSalesOrders, registerListSalesBatches, registerGetSalesOrder, registerGetRevenueReport, registerGetCombinedRevenueReport } from './get.js'
-import { registerCreateCustomer, registerCreateSalesOrder, registerConfirmSalesOrder, registerCancelSalesOrder, registerCloseSalesOrder, registerCreateSalesDelivery, registerCreateSalesPayment } from './post.js'
+import { registerCreateCustomer, registerCreateSalesOrder, registerConfirmSalesOrder, registerCancelSalesOrder, registerCloseSalesOrder, registerCreateSalesDelivery, registerCreateSalesPayment, registerQuickSale } from './post.js'
 import { registerUpdateCustomer, registerUpdateSalesOrder } from './patch.js'
 
 export const customerRouter = Router({ mergeParams: true })
@@ -21,6 +21,7 @@ registerUpdateSalesOrder(salesOrderRouter)
 registerConfirmSalesOrder(salesOrderRouter)
 registerCancelSalesOrder(salesOrderRouter)
 registerCloseSalesOrder(salesOrderRouter)
+registerQuickSale(salesOrderRouter)
 registerCreateSalesDelivery(salesOrderRouter)
 registerCreateSalesPayment(salesOrderRouter)
 

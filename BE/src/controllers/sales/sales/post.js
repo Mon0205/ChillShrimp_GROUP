@@ -35,3 +35,8 @@ export async function createSalesPayment(req, res) {
   const result = await service.createSalesPayment({ actor: req.auth, input: req.body, membership: req.membership, orderId: req.params.orderId, farmId: req.params.farmId })
   return sendData(res, result)
 }
+
+export async function quickSale(req, res) {
+  const result = await service.quickSale({ actor: req.auth, input: req.body, membership: req.membership, farmId: req.params.farmId })
+  return sendData(res, result, 201)
+}

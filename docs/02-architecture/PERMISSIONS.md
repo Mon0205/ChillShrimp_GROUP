@@ -184,6 +184,7 @@ Các giới hạn bổ sung:
 | Xác nhận đơn/giữ số lượng | Trại | Trại | Không | Không | Không |
 | Ghi giao hàng | Trại | Trại | Đơn thuộc khu | Không | Không |
 | Ghi tiền cọc/thanh toán | Trại | Trại | Không | Không | Không |
+| Bán và thu tiền ngay | Trại | Trại | Không | Không | Không |
 | Hủy đơn nháp | Trại | Trại | Đơn thuộc khu | Không | Không |
 | Hủy đơn đã xác nhận | Trại, chưa giao và chưa thu | Trại, chưa giao và chưa thu | Không | Không | Không |
 

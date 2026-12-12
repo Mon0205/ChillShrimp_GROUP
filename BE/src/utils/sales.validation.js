@@ -68,3 +68,10 @@ export function pagination(query) {
   if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100 || (!Number.isSafeInteger((page-1)*limit) || (page-1)*limit > 2147483647)) throw createHttpError(400, 'page/limit không hợp lệ.')
   return { page, limit, skip: (page-1)*limit }
 }
+// A sale paid and handed over on the spot: an order plus how it was paid. The amount is never sent, the server works it out.
+export function normalizeQuickSale(body) {
+  fields(body, ['idempotencyKey', 'customerId', 'items', 'method', 'notes', 'expectedDeliveryDate'])
+  if (!['cash','bank_transfer'].includes(body.method)) throw createHttpError(400, 'Phương thức thanh toán không hợp lệ.')
+  const { idempotencyKey, method, ...order } = body
+  return { idempotencyKey: uuid(idempotencyKey), method, order: normalizeOrder(order) }
+}

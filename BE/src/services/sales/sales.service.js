@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
-import { uuid, text, fields, statuses, pagination, normalizeCustomer, normalizeOrder, normalizeDelivery, normalizePayment, normalizeClose } from '../../utils/sales.validation.js'
+import { uuid, text, fields, statuses, pagination, normalizeCustomer, normalizeOrder, normalizeDelivery, normalizePayment, normalizeClose, normalizeQuickSale } from '../../utils/sales.validation.js'
 import { findOwingOrderIds } from './revenue-report.service.js'
 import { formatNumber } from '../../utils/number.js'
 
@@ -269,4 +269,35 @@ export async function createSalesPayment(operation) {
     return replyOrder(tx,operation)
   })
   return result
+}
+// A customer who takes the fish and pays at once: the order is created, confirmed, delivered in full and paid in full
+// in one transaction, so a failure leaves nothing behind. It cannot be undone, like any delivery or payment.
+export async function quickSale(operation) {
+  role(operation,true);const input=normalizeQuickSale(operation.input)
+  const request=payload(input)
+  return transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.idempotencyKey}, 0))`
+    const sent=await tx.salesDelivery.findUnique({where:{idempotencyKey:input.idempotencyKey}})
+    if(sent) {
+      samePayload(sent,request,sent.orderId)
+      return replyOrder(tx,{...operation,orderId:sent.orderId})
+    }
+    const data=await draftData(tx,operation,input.order)
+    // Read again now that the lots are locked: these are the figures the sale is checked against.
+    const batches=await lockBatches(tx,operation,input.order.items.map(item=>item.batchId))
+    for(const item of input.order.items) {
+      const batch=batches.get(item.batchId)
+      if(batch.currentEstimatedQuantity-batch.reservedQuantity<item.quantity) throw createHttpError(409,'Lô không đủ số lượng khả dụng để bán.')
+      const remaining=batch.currentEstimatedQuantity-item.quantity
+      await tx.seedBatch.update({where:{id:batch.id},data:{currentEstimatedQuantity:{decrement:item.quantity},...(remaining===0?{status:'sold'}:{})}})
+      if(remaining===0) await releaseTankIfIdle(tx,batch.tankId)
+    }
+    const actor=operation.actor.id
+    const order=await tx.salesOrder.create({data:{...data,items:{create:data.items.create.map(item=>({...item,deliveredQuantity:item.quantity}))},
+      farmId:operation.farmId,orderCode:`BG-${randomUUID()}`,status:'completed',createdBy:actor,confirmedBy:actor,confirmedAt:new Date()},include})
+    const stamp={orderId:order.id,idempotencyKey:input.idempotencyKey,requestPayload:request,createdBy:actor}
+    await tx.salesDelivery.create({data:{...stamp,notes:null,items:{create:order.items.map(item=>({orderItemId:item.id,quantity:item.quantity}))}}})
+    await tx.salesPayment.create({data:{...stamp,amount:data.totalAmount,method:input.method,notes:null}})
+    return replyOrder(tx,{...operation,orderId:order.id})
+  })
 }

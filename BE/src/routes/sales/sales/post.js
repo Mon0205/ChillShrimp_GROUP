@@ -28,3 +28,7 @@ export function registerCreateSalesDelivery(router) {
 export function registerCreateSalesPayment(router) {
   router.post('/:orderId/payments', asyncHandler(sales.createSalesPayment))
 }
+
+export function registerQuickSale(router) {
+  router.post('/quick-sale', asyncHandler(sales.quickSale))
+}
