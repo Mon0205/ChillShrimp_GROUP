@@ -14,7 +14,7 @@ export async function acceptInvitation(req, res) {
 }
 
 export async function changePassword(req, res) {
-  const result = await withAuthContext(req, res, () => passwordService.changePassword({ input: req.body }))
+  const result = await withAuthContext(req, res, () => passwordService.changePassword({ actor: req.auth, input: req.body }))
   return sendData(res, result)
 }
 
@@ -26,4 +26,9 @@ export async function requestPasswordOtp(req, res) {
 export async function resetPasswordWithOtp(req, res) {
   const result = await passwordService.resetPasswordWithOtp({ actor: req.auth, input: req.body })
   return sendData(res, result)
+}
+
+export async function resendInvitation(req, res) {
+  await userService.resendInvitation({ invitationId: req.params.invitationId, actor: req.auth })
+  return res.status(204).end()
 }

@@ -1,3 +1,4 @@
+import { assertEventTime } from './event-time.js'
 const FEED_CHECK_STATUSES = new Set(['consumed', 'leftover', 'not_checked'])
 
 function optionalNumber(value, field, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
@@ -41,6 +42,7 @@ export function normalizeFeedingLogInput(body) {
   if (typeof body.feedingTime !== 'string' || !body.feedingTime.trim() || Number.isNaN(feedingTime.getTime())) {
     throw new Error('Thời gian cho ăn không hợp lệ.')
   }
+  assertEventTime(feedingTime, 'Thời gian cho ăn')
 
   const feedCheckStatus = body.feedCheckStatus || null
   if (feedCheckStatus !== null && !FEED_CHECK_STATUSES.has(feedCheckStatus)) {

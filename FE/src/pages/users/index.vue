@@ -2,19 +2,21 @@
 import { formatDateTime } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import Pagination from '../../components/pagination/index.vue'
-const page = ref(1), pageSize = ref(10)
 import AppShell from '../../components/shell/index.vue'
 import { required, emailRule, codeRule, maxLength } from '../../utils/validation.js'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, toRefs, watch } from 'vue'
 import { useAuth } from '../../composables/auth.js'
 import { loadFarmContext, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
+import { useQueryState } from '../../composables/query-state.js'
+import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
 import { api } from '../../services/api.js'
 
 const auth = useAuth()
 const farmContext = useFarmContext()
 const manageableFarms = computed(() => farmContext.farms.filter(farm => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER'].includes(farm.role)))
-const search = ref('')
+const filters = useQueryState({ search: '', page: 1, pageSize: 10 })
+const { search, page, pageSize } = toRefs(filters)
 const invitations = ref([]), members = ref([])
 const farmId = computed(() => farmContext.farmId)
 const email = ref(''), role = ref(''), areaId = ref('')
@@ -33,15 +35,17 @@ const selectedFarm = computed(() => manageableFarms.value.find((farm) => farm.id
 const areas = computed(() => selectedFarm.value?.areas || [])
 const roleOptions = computed(() => ['OWNER', 'FARM_MANAGER'].includes(selectedFarm.value?.role) ? Object.entries(roleNames).filter(([value]) => value !== 'OWNER' || selectedFarm.value?.role === 'OWNER').map(([value, title]) => ({ title, value })) : [{ title: roleNames.TECHNICIAN, value: 'TECHNICIAN' }])
 const needsArea = computed(() => ['AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
-const userRows = computed(() => [...members.value.map((x) => ({ ...x, status: x.status || 'active', roleLabel: roleNames[x.role] })), ...invitations.value.map((x) => ({ ...x, status: 'pending', roleLabel: roleNames[x.role] }))])
+const userRows = computed(() => [...members.value.map((x) => ({ ...x, status: x.status || 'active', roleLabel: roleNames[x.role] })), ...invitations.value.map((x) => ({ ...x, status: x.expired ? 'expired' : 'pending', roleLabel: roleNames[x.role] }))])
 function canManageUser(farm, target) {
   if (!farm || !target) return false
   return farm.role === 'OWNER'
     || (farm.role === 'FARM_MANAGER' && target.role !== 'OWNER')
     || (farm.role === 'AREA_MANAGER' && Boolean(farm.area?.id) && target.role === 'TECHNICIAN' && target.area?.id === farm.area.id)
 }
-const canEditUser = (item) => item.status !== 'pending' && canManageUser(selectedFarm.value, item)
-const canRevokeInvitation = (item) => item.status === 'pending' && canManageUser(selectedFarm.value, item)
+const isInvitation = (item) => item.status === 'pending' || item.status === 'expired'
+const canEditUser = (item) => !isInvitation(item) && canManageUser(selectedFarm.value, item)
+const canRevokeInvitation = (item) => isInvitation(item) && canManageUser(selectedFarm.value, item)
+const resendingId = ref('')
 const editNeedsArea = computed(() => ['AREA_MANAGER', 'TECHNICIAN'].includes(editForm.value.role))
 const revokingInvitation = ref(false)
 const confirmation = ref(null)
@@ -74,6 +78,19 @@ async function loadFarmData() {
   ])
   if (farmId.value !== targetFarm) return
   members.value = users.data
+}
+async function resend(item) {
+  if (resendingId.value || !canRevokeInvitation(item)) return
+  resendingId.value = item.id
+  try {
+    await api(`/users/invitations/${encodeURIComponent(item.id)}/resend`, { method: 'POST' })
+    showToast(`Đã gửi lại lời mời tới ${item.email}.`)
+  } catch (err) { showToast(err.message, 'error') }
+  finally {
+    resendingId.value = ''
+    // Also after an error: the row may have changed on the server.
+    await loadInvitations().catch((err) => showToast(err.message, 'error'))
+  }
 }
 async function loadInvitations() {
   const targetFarm = farmId.value
@@ -153,7 +170,8 @@ async function createArea(event) {
 }
 const formatDate = (value) => formatDateTime(value)
 const filteredTotal = computed(() => { const term = (search.value || '').toLocaleLowerCase(); return userRows.value.filter(item => [item.email, item.displayName, item.roleLabel].some(value => String(value || '').toLocaleLowerCase().includes(term))).length })
-watch([search, farmId, pageSize], () => { page.value = 1 })
+// Search and page size already return to page 1 (see useQueryState); a farm switch does too.
+watch(farmId, (_, previous) => { if (previous) page.value = 1 })
 </script>
 
 <template>
@@ -168,16 +186,17 @@ watch([search, farmId, pageSize], () => { page.value = 1 })
       <div v-if="!selectedFarm" class="permission-empty">Chức vụ hiện tại không có quyền quản lý người dùng.</div>
       <v-card v-else class="users-card" elevation="0">
         <div class="list-controls">
-          <v-text-field class="list-filter-search" v-model="search" aria-label="Tìm thành viên" placeholder="Tìm thành viên" prepend-inner-icon="mdi-magnify" variant="outlined" density="compact" hide-details clearable />
+          <SearchAutocomplete class="list-filter-search" v-model="search" aria-label="Tìm thành viên" placeholder="Tìm thành viên" variant="outlined" density="compact" hide-details />
         </div>
         <v-data-table class="app-data-table members-table" :search="search || ''" :filter-keys="['email', 'displayName', 'roleLabel']" :headers="tableHeaders" :items="userRows" item-value="id" v-model:page="page" v-model:items-per-page="pageSize" no-data-text="Chưa có người dùng. Nhấn Thêm người dùng để gửi lời mời." items-per-page-text="Số dòng" page-text="{0}–{1} / {2}" no-results-text="Không tìm thấy thành viên phù hợp.">
           <template #item.email="{ item }"><div class="member-identity"><v-avatar color="primary" variant="tonal" rounded="lg" size="36">{{ (item.displayName || item.email).slice(0, 1).toUpperCase() }}</v-avatar><div class="member-copy"><strong>{{ item.displayName && item.displayName !== item.email ? item.displayName : item.email.split('@')[0] }}</strong><span>{{ item.email }}</span></div></div></template>
           <template #item.role="{ item }"><v-chip size="small" variant="tonal" color="primary">{{ roleNames[item.role] }}</v-chip></template>
           <template #item.area.name="{ item }"><span class="scope-cell"><v-icon :icon="item.area ? 'mdi-map-marker-outline' : 'mdi-home-outline'" size="16" />{{ item.area?.name || 'Toàn trại' }}</span></template>
-          <template #item.status="{ item }"><v-chip size="small" variant="tonal" :color="item.status === 'active' ? 'success' : item.status === 'suspended' ? 'default' : 'warning'">{{ item.status === 'active' ? 'Đang hoạt động' : item.status === 'suspended' ? 'Ngừng hoạt động' : 'Chờ xác nhận' }}</v-chip></template>
-          <template #item.createdAt="{ item }"><span class="date-cell">{{ item.status === 'pending' ? 'Chưa tham gia' : formatDate(item.createdAt) }}</span></template>
+          <template #item.status="{ item }"><v-chip size="small" variant="tonal" :color="item.status === 'active' ? 'success' : item.status === 'suspended' ? 'default' : item.status === 'expired' ? 'error' : 'warning'">{{ item.status === 'active' ? 'Đang hoạt động' : item.status === 'suspended' ? 'Ngừng hoạt động' : item.status === 'expired' ? 'Hết hạn' : 'Chờ xác nhận' }}</v-chip></template>
+          <template #item.createdAt="{ item }"><span class="date-cell">{{ isInvitation(item) ? 'Chưa tham gia' : formatDate(item.createdAt) }}</span></template>
           <template #item.actions="{ item }"><div class="d-flex align-center justify-end ga-1">
             <v-tooltip text="Chỉnh sửa thành viên" location="top"><template #activator="{ props }"><v-btn v-if="canEditUser(item)" v-bind="props" icon="mdi-pencil-outline" size="small" variant="tonal" color="primary" aria-label="Chỉnh sửa thành viên" @click="openEdit(item)" /></template></v-tooltip>
+            <v-btn v-if="item.status === 'expired' && canRevokeInvitation(item)" size="small" variant="tonal" color="primary" prepend-icon="mdi-email-sync-outline" :loading="resendingId === item.id" :disabled="Boolean(resendingId) || revokingInvitation" @click="resend(item)">Mời lại</v-btn>
             <v-tooltip text="Thu hồi lời mời" location="top"><template #activator="{ props }"><v-btn v-if="canRevokeInvitation(item)" v-bind="props" icon="mdi-email-remove-outline" size="small" variant="text" color="primary" aria-label="Thu hồi lời mời" :disabled="revokingInvitation" @click="revoke(item)" /></template></v-tooltip>
           </div></template>
         <template #bottom><Pagination v-model:page="page" v-model:page-size="pageSize" :total="filteredTotal" /></template>

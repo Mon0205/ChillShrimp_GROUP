@@ -4,10 +4,12 @@ import { singleFlight } from '../../utils/single-flight.js'
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import tankIllustration from '../../assets/ponds/tank-photo.png'
 import AppShell from '../../components/shell/index.vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, toRefs, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
+import { useQueryState } from '../../composables/query-state.js'
 import { api } from '../../services/api.js'
+import { formatNumber } from '../../utils/number.js'
 
 const farmContext = useFarmContext()
 const farms = ref([])
@@ -28,9 +30,8 @@ const technicianError = ref('')
 let technicianRequest = 0
 let tankListRequest = 0
 const form = ref({ code: '', name: '', areaId: '', responsibleUserId: '', tankType: '', volumeM3: '', description: '' })
-const search = ref('')
-const statusFilter = ref('')
-const typeFilter = ref('')
+const filters = useQueryState({ search: '', status: '', type: '' })
+const { search, status: statusFilter, type: typeFilter } = toRefs(filters)
 const areaFilter = ref('')
 const selectedTankId = ref('')
 const viewMode = ref('map')
@@ -215,7 +216,7 @@ async function saveTank() {
 }
 
 function formatVolume(value) {
-  return `${Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} m³`
+  return `${formatNumber(value, { maximumFractionDigits: 3 })} m³`
 }
 
 watch(farmId, async () => {

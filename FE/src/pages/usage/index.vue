@@ -4,10 +4,12 @@ import InventoryTabs from '../../components/inventory-tabs/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import LoadingIndicator from '../../components/loading/index.vue'
 import AppShell from '../../components/shell/index.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, toRefs, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
+import { useQueryState } from '../../composables/query-state.js'
 import { api } from '../../services/api.js'
+import { formatNumber as formatGrouped } from '../../utils/number.js'
 
 const farmContext = useFarmContext()
 const farms = ref([])
@@ -15,13 +17,13 @@ const transactions = ref([])
 const loading = ref(true)
 const listLoading = ref(false)
 const error = ref('')
-const page = ref(1)
-const pageSize = ref(10)
+const filters = useQueryState({ page: 1, pageSize: 10 })
+const { page, pageSize } = toRefs(filters)
 const pagination = ref({ total: 0, pageCount: 1 })
 
 const farmId = computed({ get: () => farmContext.farmId, set: selectFarm })
 function farmUrl(path = '') { return `/farms/${encodeURIComponent(farmId.value)}${path}` }
-function formatNumber(value) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) }
+function formatNumber(value) { return formatGrouped(value || 0, { maximumFractionDigits: 3 }) }
 
 async function loadFarms() {
   await loadFarmContext()
@@ -51,15 +53,15 @@ async function loadPage() {
   finally { loading.value = false }
 }
 
-watch(farmId, async () => {
-  page.value = 1
+watch(farmId, async (_, previous) => {
+  if (previous) page.value = 1
   try { await loadTransactions() }
   catch (err) { error.value = err.message; showToast(err.message, 'error') }
 })
 
 onMounted(loadPage)
-watch(page, loadTransactions)
-watch(pageSize, () => { if (page.value === 1) loadTransactions(); else page.value = 1 })
+// A new page size already returns to page 1 (see useQueryState).
+watch([page, pageSize], loadTransactions)
 </script>
 
 <template>

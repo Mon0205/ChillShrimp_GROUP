@@ -1,10 +1,12 @@
 import { formatDateTime, toDateTimeInput, fromDateTimeInput } from '../../../utils/datetime.js'
 
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, toRefs, watch } from 'vue'
 
 import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
 import { showToast } from '../../../composables/toast.js'
+import { useQueryState } from '../../../composables/query-state.js'
 import { api } from '../../../services/api.js'
+import { formatNumber as formatGrouped } from '../../../utils/number.js'
 
 export function useInventory() {
   const farmContext = useFarmContext()
@@ -15,11 +17,8 @@ export function useInventory() {
   const saving = ref(false)
   const deleting = ref(false)
   const error = ref('')
-  const query = ref('')
-  const categoryFilter = ref('')
-  const lowStockOnly = ref(false)
-  const page = ref(1)
-  const pageSize = ref(10)
+  const filters = useQueryState({ search: '', category: '', lowStock: false, page: 1, pageSize: 10 })
+  const { search: query, category: categoryFilter, lowStock: lowStockOnly, page, pageSize } = toRefs(filters)
   const pagination = ref({ total: 0, pageCount: 1 })
   const dialog = ref(false)
   const formRef = ref(null)
@@ -48,6 +47,8 @@ export function useInventory() {
   const farmId = computed({ get: () => farmContext.farmId, set: selectFarm })
   const selectedFarm = computed(() => farms.value.find((farm) => farm.id === farmId.value))
   const role = computed(() => selectedFarm.value?.role || '')
+  // The screen only: the API still lets area managers and technicians read supplies, the care-log forms need the list.
+  const canView = computed(() => ['OWNER', 'FARM_MANAGER', 'WAREHOUSE_STAFF'].includes(role.value))
   const canManage = computed(() => ['OWNER', 'FARM_MANAGER', 'WAREHOUSE_STAFF'].includes(role.value))
   const pageCount = computed(() => Math.max(1, pagination.value.pageCount || 1))
   const categoryOptions = [
@@ -92,7 +93,7 @@ export function useInventory() {
   }
 
   function farmUrl(path = '') { return `/farms/${encodeURIComponent(farmId.value)}${path}` }
-  function formatNumber(value, digits = 3) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: digits }) }
+  function formatNumber(value, digits = 3) { return formatGrouped(value || 0, { maximumFractionDigits: digits }) }
 
   async function loadFarms() {
     await loadFarmContext()
@@ -102,7 +103,7 @@ export function useInventory() {
   let supplyListRequest = 0
   async function loadSupplies() {
     const request = ++supplyListRequest
-    if (!farmId.value) { supplies.value = []; listLoading.value = false; return }
+    if (!farmId.value || !canView.value) { supplies.value = []; listLoading.value = false; return }
     listLoading.value = true
     error.value = ''
     try {
@@ -273,10 +274,10 @@ async function openImportHistory(supply, requestedPage = 1, requestedSize = 10) 
 
 
 
-  const filters = [farmId, pageSize, categoryFilter, lowStockOnly, query]
-  watch(filters, () => { page.value = 1 }, { flush: 'sync' })
-  watch([...filters, page], loadSupplies)
+  // Changing search/category/low-stock/page size already returns to page 1 (see useQueryState); a farm switch does too.
+  watch(farmId, (_, previous) => { if (previous) page.value = 1 }, { flush: 'sync' })
+  watch([farmId, pageSize, categoryFilter, lowStockOnly, query, page], loadSupplies)
   onMounted(loadPage)
 
-  return { supplies, loading, listLoading, saving, deleting, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, dialog, formRef, editingSupply, deletingSupply, form, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, farmId, canManage, pageCount, categoryOptions, categoryNames, requiredRule, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, importQuantityRule, importPriceRule, importDateRule, adjustmentQuantityRule, adjustmentDateRule, formatNumber, loadSupplies, openCreate, openEdit, openImport, submitImport, openImportHistory, openAdjustment, submitAdjustment, openAdjustmentHistory, formatDateTime, saveSupply, deleteSupply, ref }
+  return { supplies, loading, listLoading, saving, deleting, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, dialog, formRef, editingSupply, deletingSupply, form, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, farmId, canView, canManage, pageCount, categoryOptions, categoryNames, requiredRule, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, importQuantityRule, importPriceRule, importDateRule, adjustmentQuantityRule, adjustmentDateRule, formatNumber, loadSupplies, openCreate, openEdit, openImport, submitImport, openImportHistory, openAdjustment, submitAdjustment, openAdjustmentHistory, formatDateTime, saveSupply, deleteSupply, ref }
 }

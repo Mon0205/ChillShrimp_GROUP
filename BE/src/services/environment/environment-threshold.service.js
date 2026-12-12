@@ -1,3 +1,4 @@
+import { vietnamDay } from '../../utils/vietnam-day.js'
 import { publishAlertEvents } from '../../realtime/alert-events.js'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
@@ -28,7 +29,7 @@ export async function createEnvironmentAlerts(tx, { farmId, tank, log }) {
     }))
   if (!measured.length) return []
 
-  const effectiveDate = new Date(`${log.recordedAt.toISOString().slice(0, 10)}T00:00:00.000Z`)
+  const effectiveDate = new Date(`${vietnamDay(log.recordedAt)}T00:00:00.000Z`)
   const thresholds = await tx.environmentThreshold.findMany({
     where: {
       farmId,

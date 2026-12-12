@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { requireAuth } from '../../../middlewares/auth.middleware.js'
 
 import { registerGetInvitation, registerGetProfile, registerListUsers, registerCheckInvitationEmail, registerListInvitations } from './get.js'
-import { registerAcceptInvitation, registerPublicPasswordOtp, registerPublicPasswordReset, registerChangePassword, registerProfilePasswordOtp, registerProfilePasswordReset, registerCreateInvitation } from './post.js'
+import { registerAcceptInvitation, registerPublicPasswordOtp, registerPublicPasswordReset, registerChangePassword, registerProfilePasswordOtp, registerProfilePasswordReset, registerCreateInvitation, registerResendInvitation } from './post.js'
 import { registerUpdateProfile, registerUpdateManagedUser, registerUpdateMembershipStatus } from './patch.js'
 import { registerRevokeInvitation } from './delete.js'
 
@@ -26,4 +26,5 @@ registerUpdateMembershipStatus(userRouter)
 registerCheckInvitationEmail(userRouter)
 registerListInvitations(userRouter)
 registerCreateInvitation(userRouter)
+registerResendInvitation(userRouter)
 registerRevokeInvitation(userRouter)

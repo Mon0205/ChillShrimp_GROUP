@@ -3,14 +3,15 @@ import { neonAuth } from '../../config/neon-auth.js'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
 import { isAcceptablePassword, PASSWORD_RULE_MESSAGE } from '../../utils/password.validation.js'
-import { passwordProviderMessage } from '../../utils/auth-provider-message.js'
+import { passwordProviderMessage, providerOutage } from '../../utils/auth-provider-message.js'
+import { forgetUserSessions } from './session-cache.js'
 
 function validateNewPassword(password, confirmPassword) {
   if (!isAcceptablePassword(password)) throw createHttpError(400, PASSWORD_RULE_MESSAGE)
   if (password !== confirmPassword) throw createHttpError(400, 'Mật khẩu xác nhận không khớp.')
 }
 
-export async function changePassword({ input = {} }) {
+export async function changePassword({ actor, input = {} }) {
   const { currentPassword, newPassword, confirmPassword } = input
   if (!currentPassword) throw createHttpError(400, 'Vui lòng nhập mật khẩu hiện tại.')
   validateNewPassword(newPassword, confirmPassword)
@@ -21,8 +22,12 @@ export async function changePassword({ input = {} }) {
   })
   if (error) {
     console.warn('Change password rejected:', error.code || error.message)
+    const outage = providerOutage(error)
+    if (outage) throw outage
     throw createHttpError(400, passwordProviderMessage(error) || 'Không đổi được mật khẩu. Vui lòng kiểm tra mật khẩu hiện tại và thử lại.')
   }
+  // Other devices were signed out by the provider; forget what we remembered about them.
+  forgetUserSessions(actor?.id)
   return { message: 'Đổi mật khẩu thành công.' }
 }
 

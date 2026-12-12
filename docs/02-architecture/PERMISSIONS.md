@@ -56,6 +56,7 @@ Mã role trong Prisma Client, backend, dữ liệu API và frontend dùng chữ 
 | Tạo lời mời | Các vai trò | Các vai trò trừ `OWNER` | Chỉ Kỹ thuật viên cùng khu | Không | Không |
 | Xem danh sách lời mời | Trại | Trại | Khu | Không | Không |
 | Thu hồi lời mời | Trại | Trừ lời mời Chủ trại | Chỉ lời mời Kỹ thuật viên cùng khu | Không | Không |
+| Mời lại lời mời đã hết hạn | Trại | Trừ lời mời Chủ trại | Chỉ lời mời Kỹ thuật viên cùng khu | Không | Không |
 
 Các giới hạn bổ sung:
 
@@ -66,6 +67,7 @@ Các giới hạn bổ sung:
 - `AREA_MANAGER` và `TECHNICIAN` bắt buộc có khu vực thuộc trại. `OWNER`, `FARM_MANAGER`, `WAREHOUSE_STAFF` không gắn khu vực.
 - Luồng mời mới hiện từ chối email đã có user ứng dụng; không dùng luồng này để ghép tài khoản có sẵn sang trại khác.
 - Lời mời cần token hợp lệ, chưa bị thu hồi, chưa dùng và chưa hết hạn; hiệu lực tối đa 24 giờ. API nhận lời mời là API công khai dựa trên token, không yêu cầu đăng nhập sẵn.
+- Lời mời hết hạn vẫn hiện trong danh sách với trạng thái "Hết hạn". "Mời lại" giữ nguyên dòng đó, đổi liên kết (liên kết cũ hết dùng được) và thêm 24 giờ; nó không được tính là đang chờ khi còn hết hạn.
 - Nhận lời mời và thu hồi dùng cập nhật trạng thái có điều kiện, tránh ghi đè nhau khi chạy đồng thời.
 - Nếu lần nhận trước chỉ tạo được tài khoản xác thực bên ngoài, lần thử lại có thể xác thực đúng mật khẩu và email trước khi tạo user/membership. Không bỏ qua kiểm tra lời mời.
 
@@ -143,6 +145,7 @@ Các giới hạn bổ sung:
 | Tạo yêu cầu vật tư | Không | Không | Khu | Không | Không |
 | Duyệt cấp/từ chối yêu cầu | Trại | Trại | Không | Không | Trại |
 
+- Giao diện ẩn trang "Danh mục vật tư" với Quản lý khu vực và Kỹ thuật viên, và trang "Yêu cầu vật tư" với Kỹ thuật viên (gõ thẳng địa chỉ thì trang báo không có quyền và không tải dữ liệu). Quyền đọc danh mục qua API giữ nguyên vì form nhật ký cho ăn, thuốc dùng nó.
 - Chỉ Quản lý khu vực tạo yêu cầu, cho đúng khu vực và ao/bể được giao. Chủ trại/admin, Quản lý trại và Nhân viên kho không dùng quyền cao hơn để tạo yêu cầu thay ở API này.
 - Người tạo yêu cầu không được tự duyệt bằng vai trò Quản lý khu vực.
 - Vật tư, khu vực và ao/bể trong yêu cầu phải thuộc cùng trại; ao/bể phải thuộc khu vực nhận vật tư.
@@ -181,6 +184,7 @@ Các giới hạn bổ sung:
 | Xác nhận đơn/giữ số lượng | Trại | Trại | Không | Không | Không |
 | Ghi giao hàng | Trại | Trại | Đơn thuộc khu | Không | Không |
 | Ghi tiền cọc/thanh toán | Trại | Trại | Không | Không | Không |
+| Bán và thu tiền ngay | Trại | Trại | Không | Không | Không |
 | Hủy đơn nháp | Trại | Trại | Đơn thuộc khu | Không | Không |
 | Hủy đơn đã xác nhận | Trại, chưa giao và chưa thu | Trại, chưa giao và chưa thu | Không | Không | Không |
 

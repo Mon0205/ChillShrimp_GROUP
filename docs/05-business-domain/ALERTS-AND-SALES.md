@@ -14,7 +14,7 @@ Dữ liệu được quản lý riêng theo trại. Sử dụng các vai trò hi
 | Lập/sửa đơn nháp, ghi giao | Toàn trại | Đơn có toàn bộ lô thuộc khu vực mình | Không | Không |
 | Xác nhận giữ lượng, thu tiền | Có | Không | Không | Không |
 | Hủy đơn nháp | Có | Trong phạm vi | Không | Không |
-| Hủy đơn đã xác nhận | Có, nếu chưa giao và chưa thu | Không | Không | Không |
+| Hủy đơn đã xác nhận | Có, nếu chưa giao hàng (đã thu tiền thì hoàn toàn bộ) | Không | Không | Không |
 
 Thành viên bị đình chỉ hoặc chuyển khu vực không được tiếp tục thao tác ngoài phạm vi mới. Đơn chứa lô từ nhiều khu vực chỉ người có quyền toàn trại được quản lý.
 
@@ -34,6 +34,7 @@ Thành viên bị đình chỉ hoặc chuyển khu vực không được tiếp 
 - Nhận việc lần đầu chuyển cảnh báo sang đang xử lý, ghi nhận người và thời điểm nhận. Chỉ người phụ trách đã nhận việc được ghi kết quả hoặc đóng cảnh báo.
 - Cập nhật kết quả phải có ghi chú 1–4.000 ký tự, nêu biện pháp hoặc số đo kiểm tra lại.
 - Giao lại hủy xác nhận nhận việc của người cũ. Đổi người phụ trách bể không tự đổi phân công trên các cảnh báo cũ.
+- Khi một người bị ngưng, đổi vai trò (mất vai trò kỹ thuật viên hoặc quản lý khu vực) hoặc đổi khu vực, các cảnh báo đang mở (`open`, `in_progress`) giao cho họ tự về **chưa giao**: bỏ xác nhận nhận việc, giữ nguyên trạng thái và ghi chú xử lý, để người cùng khu vực nhận lại. Ao/bể họ phụ trách về "chưa có người phụ trách". Kích hoạt lại không tự giao lại.
 - Cập nhật dùng phiên bản để tránh ghi đè khi nhiều người thao tác đồng thời.
 - Luồng trạng thái: `open` → `in_progress` → `resolved`; `resolved` là kết thúc. Số đo bình thường mới không tự đóng cảnh báo đang có.
 
@@ -66,9 +67,9 @@ Thành viên bị đình chỉ hoặc chuyển khu vực không được tiếp 
 5. Ghi giao từng đợt theo từng dòng, không vượt lượng đặt còn lại. Mỗi lần giao giảm đồng thời lượng ước tính và lượng đang giữ của lô.
 6. Chủ trại/quản lý trại ghi tiền cọc hoặc các lần thanh toán sau khi xác nhận đơn. Tổng thu không vượt giá trị đơn.
 7. Giao hàng và thu tiền độc lập. Giao đủ và thu đủ thì đơn tự hoàn tất; giao đủ nhưng còn nợ thì tiếp tục theo dõi thu tiền.
-8. Xuất hết lô thì chuyển `sold`. Bể chuyển `cleaning` khi không còn lô mở; sau vệ sinh, nhân viên cập nhật bể theo quy trình hiện có.
+8. Xuất hết lô thì chuyển `sold`. Bể chuyển `cleaning` khi không còn lô mở (áp dụng cả khi lô bị hủy, thất bại hoặc số lượng về 0); sau vệ sinh, nhân viên cập nhật bể theo quy trình hiện có.
 
-Trạng thái đơn: `draft`, `confirmed`, `partially_delivered`, `delivered`, `completed`, `cancelled`. Trạng thái thanh toán riêng: `unpaid`, `partial`, `paid`.
+Trạng thái đơn: `draft`, `confirmed`, `partially_delivered`, `delivered`, `completed`, `cancelled`. Trạng thái thanh toán riêng: `unpaid`, `partial`, `paid`, và `refunded` cho đơn đã hủy sau khi thu tiền.
 
 Danh sách tách rõ tiến độ giao, thanh toán, người lập và trạng thái đơn. Chi tiết dùng hộp thoại giữa màn hình với các tab giống trong đơn, giao hàng, thu tiền và hủy đơn theo quyền. Thống kê đơn chỉ tính trang hiện tại theo bộ lọc.
 
@@ -78,7 +79,12 @@ Danh sách tách rõ tiến độ giao, thanh toán, người lập và trạng 
 - Khóa transaction ngăn nhiều đơn cùng giữ lượng vượt khả dụng.
 - Không giảm lượng ước tính xuống dưới lượng đang giữ, kết thúc lô còn giữ hàng hoặc chuyển `sold` thủ công để bỏ qua xuất giao.
 - Mỗi lần giao/thu dùng `idempotencyKey`. Gửi lại cùng key và dữ liệu không tạo giao dịch trùng; key cũ với dữ liệu khác bị từ chối. Sau lỗi kết nối, lần thử lại giữ nguyên nội dung giao dịch trước.
-- Chỉ hủy đơn đã xác nhận khi chưa giao và chưa nhận tiền; hủy giải phóng lượng đã giữ. Hoàn trả và hoàn tiền chưa nằm trong luồng hiện tại.
+- Chỉ hủy đơn đã xác nhận khi chưa giao hàng; hủy giải phóng lượng đã giữ.
+- Đơn đã nhận tiền (cọc hoặc thu đủ) vẫn hủy được, với quy ước **hủy là hoàn lại toàn bộ tiền đã thu**. Người hủy phải xác nhận (`refundAcknowledged`) và nên ghi cách hoàn vào lý do hủy. Các khoản thu cũ giữ nguyên để truy vết; đơn hiển thị đã thu 0, còn nợ 0, đã hoàn bằng tổng đã thu, trạng thái thanh toán `refunded`. Báo cáo "Đã thu" trừ khoản này vào kỳ của ngày hủy.
+- Giới hạn: không có bản ghi hoàn tiền riêng (không lưu cách hoàn, người hoàn, ngày hoàn ngoài thông tin hủy), không giữ lại tiền cọc làm tiền phạt, không hoàn một phần. Đơn đã giao một phần mà phần còn lại không giao được chưa có cách đóng.
+- **Đóng đơn giao một phần** (Chủ trại, Quản lý trại): khi phần còn lại của đơn `partially_delivered` không giao được, các dòng **giữ nguyên số đã đặt**, còn tổng tiền tính lại theo số đã giao, phần chưa giao được trả về lô (thả lượng giữ). Sau đó đơn không còn gì để giao: `delivered` nếu còn nợ, `completed` nếu đã thu đủ. Doanh thu không đổi (tính từ các lần giao). Tiền đã thu vượt giá trị đã giao coi là **hoàn lại cho khách**, người đóng phải xác nhận; báo cáo "Đã thu" trừ phần dư vào kỳ đóng đơn. Người đóng, thời điểm, lý do và phần đã bỏ được ghi thêm vào ghi chú đơn. Đơn chưa giao dòng nào thì dùng Hủy đơn. Đóng đơn là hủy phần còn lại nên người đóng, thời điểm và lý do được ghi vào `cancelled_by`, `cancelled_at`, `cancellation_reason`; đơn đã đóng là đơn có `cancelled_at` nhưng `status` khác `cancelled` (muốn tìm đơn hủy thì dựa vào `status`), hiện nhãn "Đã đóng" ở danh sách và chi tiết.
+- **Bán và thu tiền ngay** (Chủ trại, Quản lý trại): cho khách mua và trả tiền tại chỗ. Một lần gọi tạo đơn, xác nhận, giao đủ, thu đủ trong một giao dịch, đơn thành `completed`; áp đúng điều kiện lô sẵn sàng bán và số khả dụng. Không hoàn tác được.
+- Ô tìm của danh sách đơn tìm theo mã đơn, tên khách, số điện thoại **và mã lô**, để biết đơn nào đang giữ một lô.
 - Chứng từ ghi người thực hiện và thời gian máy chủ. Tồn là số lượng ước tính, cần kiểm tra thực tế trước khi ghi giao.
 
 ## 4. Database và vận hành

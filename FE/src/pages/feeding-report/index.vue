@@ -9,6 +9,7 @@ import { api } from '../../services/api.js'
 import { formatDate, formatDateTime, toDateInput, startOfDay, endOfDay } from '../../utils/datetime.js'
 import { downloadXlsx } from '../../utils/xlsx.js'
 import { PERIODS, groupByPeriod, periodLabel } from '../../utils/report-period.js'
+import { formatNumber } from '../../utils/number.js'
 
 const farmContext = useFarmContext()
 const route = useRoute()
@@ -52,7 +53,7 @@ const reportPeriodLabel = computed(() => {
 })
 
 function formatReportAmount(value, digits = 3) {
-  return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: digits })
+  return formatNumber(value || 0, { maximumFractionDigits: digits })
 }
 
 function formatReportTime(value) {

@@ -4,27 +4,30 @@ import { formatDate, formatDateTime } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import LocalPages from '../../components/pagination/LocalPages.vue'
 import SectionTabs from '../../components/section-tabs/index.vue'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, ref, toRefs, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AppShell from '../../components/shell/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import { useAuth } from '../../composables/auth.js'
+import { useQueryState } from '../../composables/query-state.js'
 import { useFarmContext } from '../../composables/farm-context.js'
 import { api } from '../../services/api.js'
+import { formatNumber } from '../../utils/number.js'
 const context = useFarmContext()
 const auth = useAuth()
 const route = useRoute()
-const router = useRouter()
 const customersMode = computed(() => route.path === '/customers')
 // "Chờ giao" groups the two statuses still waiting for delivery; the dashboard card links here with it.
 const AWAITING_DELIVERY = 'confirmed,partially_delivered'
 const role = computed(() => context.farms.find(f => f.id === context.farmId)?.role)
 const canView = computed(() => Boolean(auth.user?.id) && ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER'].includes(role.value))
 const wholeFarm = computed(() => ['OWNER', 'FARM_MANAGER'].includes(role.value))
-const rows = ref([]), total = ref(0), page = ref(1), pageSize = ref(10), search = ref(''), status = ref('')
+const filters = useQueryState({ search: '', status: '', payment: '', page: 1, pageSize: 10 })
+const { search, page, pageSize } = toRefs(filters)
+const rows = ref([]), total = ref(0)
 const loading = ref(false), saving = ref(false), error = ref(''), actionError = ref('')
 const detail = ref(null), detailLoading = ref(false), detailOpen = ref(false), editor = ref(false), customerEditor = ref(false)
-const form = ref({}), customerForm = ref({}), deliveryRows = ref({}), payment = ref({ amount: '', method: 'cash' }), deliveryNotes = ref(''), paymentNotes = ref(''), reason = ref('')
+const form = ref({}), customerForm = ref({}), deliveryRows = ref({}), payment = ref({ amount: '', method: 'cash' }), deliveryNotes = ref(''), paymentNotes = ref(''), reason = ref(''), refundConfirmed = ref(false)
 const customerOptions = ref([]), batchOptions = ref([]), customerSearch = ref(''), batchSearch = ref(''), customerError = ref(''), batchError = ref('')
 const customerOptionsLoading = ref(false), batchOptionsLoading = ref(false)
 const optionsLoading = computed(() => editorStep.value === 1 ? customerOptionsLoading.value : batchOptionsLoading.value)
@@ -47,25 +50,31 @@ const statusTabs = [
 // The tab to open from the address (?status=…). A single waiting status opens "Chờ giao";
 // anything unknown falls back to "Tất cả".
 const queryStatus = () => {
-  const value = route.query.status
+  const value = filters.status
   if (typeof value !== 'string') return ''
   if (['confirmed', 'partially_delivered'].includes(value)) return AWAITING_DELIVERY
   return statusTabs.some(tab => tab.value === value) ? value : ''
 }
-status.value = customersMode.value ? '' : queryStatus()
+const status = computed({ get: () => (customersMode.value ? '' : queryStatus()), set: value => { filters.status = value } })
 // "Chỉ đơn còn nợ" (?payment=due): orders that still owe money, whatever their delivery tab.
 // The dashboard's "Còn phải thu" links here with it.
-const queryDue = () => route.query.payment === 'due'
-const dueOnly = ref(!customersMode.value && queryDue())
+const dueOnly = computed({ get: () => !customersMode.value && filters.payment === 'due', set: value => { filters.payment = value ? 'due' : '' } })
 const editorStep = ref(1), detailTab = ref('items')
 const statusColors = { draft: 'default', confirmed: 'info', partially_delivered: 'info', delivered: 'success', completed: 'success', cancelled: 'error' }
 const creatorName = order => order?.creator?.displayName || order?.creator?.email || order?.createdBy || '—'
 const initials = name => String(name || '').trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase()
-const quantity = value => Number(value || 0).toLocaleString('vi-VN')
+const quantity = value => formatNumber(value || 0)
 const orderedQuantity = order => (order?.items || []).reduce((sum, item) => sum + item.quantity, 0)
 const deliveredQuantity = order => (order?.items || []).reduce((sum, item) => sum + item.deliveredQuantity, 0)
 const deliveryPercent = order => orderedQuantity(order) ? Math.min(100, deliveredQuantity(order) / orderedQuantity(order) * 100) : 0
-const deliveryName = order => deliveredQuantity(order) === 0 ? 'Chưa giao' : deliveredQuantity(order) < orderedQuantity(order) ? 'Giao một phần' : 'Đã giao đủ'
+// Closed with part never delivered: the rest was cancelled (cancelledAt), but the order itself was not.
+const isClosedShort = order => Boolean(order?.cancelledAt) && order.status !== 'cancelled'
+// What a line is worth: a closed order charges only the fish that were delivered.
+const lineValue = (order, item) => isClosedShort(order) ? (item.deliveredQuantity * Number(item.unitPrice)).toFixed(2) : item.lineTotal
+const progressText = order => isClosedShort(order)
+  ? `Đặt ${quantity(orderedQuantity(order))} · đã giao ${quantity(deliveredQuantity(order))} con`
+  : `${quantity(deliveredQuantity(order))} / ${quantity(orderedQuantity(order))} con`
+const deliveryName = order => isClosedShort(order) ? 'Giao thiếu' : deliveredQuantity(order) === 0 ? 'Chưa giao' : deliveredQuantity(order) < orderedQuantity(order) ? 'Giao một phần' : 'Đã giao đủ'
 const selectedCustomer = computed(() => selectedCustomerOptions.value.find(customer => customer.id === form.value.customerId))
 const batchName = id => selectedBatchOptions.value.find(batch => batch.id === id)?.batchCode || id
 function lineAmount(item) {
@@ -80,17 +89,29 @@ const draftTotal = computed(() => {
  const total = amounts.reduce((sum, amount) => sum + BigInt(amount.replace('.', '')), 0n)
  return `${total / 100n}.${String(total % 100n).padStart(2, '0')}`
 })
-const payNames = { unpaid: 'Chưa thu', partial: 'Thu một phần', paid: 'Đã thu đủ' }
+const payNames = { unpaid: 'Chưa thu', partial: 'Thu một phần', paid: 'Đã thu đủ', refunded: 'Đã hoàn tiền' }
 const canDeliver = computed(() => canView.value && ['confirmed', 'partially_delivered'].includes(detail.value?.status))
 const canPay = computed(() => wholeFarm.value && ['confirmed', 'partially_delivered', 'delivered'].includes(detail.value?.status) && detail.value?.paymentStatus !== 'paid')
-const canCancel = computed(() => detail.value && (detail.value.status === 'draft' || wholeFarm.value && detail.value.status === 'confirmed') && !(detail.value.deliveries?.length) && !(detail.value.payments?.length))
+// Closing a part-delivered order shrinks it to what was delivered. This preview mirrors what the server does, for the person to check.
+const canClose = computed(() => wholeFarm.value && detail.value?.status === 'partially_delivered')
+const closePreview = computed(() => {
+  const items = detail.value?.items || []
+  const rows = items.map(item => ({ id: item.id, lot: item.batch?.batchCode || item.batchId, ordered: item.quantity, delivered: item.deliveredQuantity, dropped: item.quantity - item.deliveredQuantity, droppedValue: (item.quantity - item.deliveredQuantity) * Number(item.unitPrice) })).filter(row => row.dropped > 0)
+  const newTotal = items.reduce((sum, item) => sum + item.deliveredQuantity * Number(item.unitPrice), 0)
+  return { rows, newTotal, surplus: Math.max(0, Number(detail.value?.paidAmount || 0) - newTotal) }
+})
+const canCancel = computed(() => detail.value && (detail.value.status === 'draft' || wholeFarm.value && detail.value.status === 'confirmed') && !(detail.value.deliveries?.length))
 let listController, detailController, actionController
 const optionControllers = {}
 let attempts = {}
+let quickAttempt = null
+const newCustomer = ref(null)
+const quickMethod = ref('cash'), quickConfirm = ref(false)
+const canQuickSale = computed(() => wholeFarm.value && !form.value.id)
 let actionStatus = 0
 const root = () => `/farms/${encodeURIComponent(context.farmId)}`
 const resource = () => customersMode.value ? 'customers' : 'sales-orders'
-const money = value => { if (value == null) return '—'; const [whole, fraction] = String(value).split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${fraction ? ',' + fraction : ''} đ` }
+const money = value => { if (value == null) return '—'; const [whole, fraction] = String(value).split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}${fraction && !/^0+$/.test(fraction) ? '.' + fraction : ''} đ` }
 const date = value => formatDateTime(value)
 const positive = value => /^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= 2147483647
 const decimal = value => /^\d{1,16}(\.\d{1,2})?$/.test(String(value))
@@ -130,12 +151,13 @@ async function loadOptions(resource, query, page, items, known, total, loadingOp
 async function openDetail(id) {
  detailController?.abort(); const current = detailController = new AbortController()
  detail.value = null; detailOpen.value = true; detailLoading.value = true; actionError.value = ''; detailTab.value = 'items'
- deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; deliveryNotes.value = ''; paymentNotes.value = ''; reason.value = ''
+ deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; deliveryNotes.value = ''; paymentNotes.value = ''; reason.value = ''; refundConfirmed.value = false
  try { const result = await api(`${root()}/sales-orders/${encodeURIComponent(id)}`, { signal: current.signal }); if (!current.signal.aborted) detail.value = result.data }
  catch (err) { if (!current.signal.aborted) actionError.value = err.message }
  finally { if (!current.signal.aborted) detailLoading.value = false }
 }
 function openCreate() {
+ newCustomer.value = null
  editorStep.value = 1; actionError.value = ''; customerSearch.value = ''; batchSearch.value = ''; batchPage.value = 1; customerPage.value = 1
  form.value = { customerId: '', expectedDeliveryDate: '', notes: '', items: [{ batchId: '', quantity: '', unitPrice: '' }] }; editor.value = true
 }
@@ -157,11 +179,13 @@ async function mutate(path, body, method = 'POST') {
 }
 function validateDraft(step = 2) {
  const f = form.value
+ if (!f.customerId && newCustomer.value?.name.trim()) return 'Bấm "Lưu khách" để thêm khách mới trước khi tiếp tục.'
  if (!f.customerId) return 'Chọn khách hàng trước khi tiếp tục.'
  if (f.notes?.length > 4000) return 'Ghi chú tối đa 4.000 ký tự.'
  if (step < 2) return ''
  if (!f.items?.length || f.items.length > 100) return 'Chọn từ 1 đến 100 lô giống.'
  if (f.items.some(i => !i.batchId || !positive(i.quantity) || !decimal(i.unitPrice))) return 'Chọn lô, số lượng nguyên dương và đơn giá tối đa 2 số thập phân.'
+ if (f.items.some(i => !(Number(i.unitPrice) > 0))) return 'Đơn giá phải lớn hơn 0.'
  if (new Set(f.items.map(i => i.batchId)).size !== f.items.length) return 'Không chọn trùng lô giống.'
  return ''
 }
@@ -176,6 +200,27 @@ async function saveDraft() {
  const result = await mutate(`sales-orders${f.id ? `/${f.id}` : ''}`, { customerId: f.customerId, expectedDeliveryDate: f.expectedDeliveryDate || null, notes: f.notes || null, items: f.items.map(i => ({ ...i, quantity: Number(i.quantity), unitPrice: String(i.unitPrice) })) }, f.id ? 'PATCH' : 'POST')
  if (result) { editor.value = false; detail.value = result; detailTab.value = 'items'; detailOpen.value = true }
 }
+function askQuickSale() {
+ actionError.value = validateDraft()
+ if (!actionError.value) quickConfirm.value = true
+}
+async function sendQuickSale() {
+ quickConfirm.value = false
+ const f = form.value
+ const body = { customerId: f.customerId, expectedDeliveryDate: f.expectedDeliveryDate || null, notes: f.notes || null, method: quickMethod.value, items: f.items.map(i => ({ batchId: i.batchId, quantity: Number(i.quantity), unitPrice: String(i.unitPrice) })) }
+ // A sale whose answer never came may or may not have gone through. Only the very same request may reuse its key.
+ const content = JSON.stringify([context.farmId, body])
+ if (quickAttempt && quickAttempt.content !== content) {
+  quickAttempt = null
+  actionError.value = 'Lần bán trước chưa rõ kết quả. Hãy kiểm tra danh sách đơn trước khi bán lại.'
+  loadList()
+  return
+ }
+ quickAttempt ||= { content, body: { ...body, idempotencyKey: crypto.randomUUID() } }
+ const result = await mutate('sales-orders/quick-sale', quickAttempt.body)
+ if (result || (actionStatus >= 400 && actionStatus < 500)) quickAttempt = null
+ if (result) { editor.value = false; detail.value = result; detailTab.value = 'items'; detailOpen.value = true; showToast('Đã bán và thu đủ tiền.') }
+}
 function editCustomer(customer = {}) { customerForm.value = { id: customer.id, name: customer.name || '', phone: customer.phone || '', address: customer.address || '' }; actionError.value = ''; customerEditor.value = true }
 async function saveCustomer() {
  const f = customerForm.value
@@ -183,11 +228,28 @@ async function saveCustomer() {
  const result = await mutate(`customers${f.id ? `/${f.id}` : ''}`, { name: f.name.trim(), phone: f.phone.trim() || null, address: f.address.trim() || null }, f.id ? 'PATCH' : 'POST')
  if (result) customerEditor.value = false
 }
+// A customer added inside the order form: only a name and a phone number, then the order carries on with them.
+async function saveNewCustomer() {
+ const added = newCustomer.value
+ if (!added) return
+ if (!added.name.trim()) { added.error = 'Nhập họ tên khách hàng.'; return }
+ const result = await mutate('customers', { name: added.name.trim(), phone: added.phone.trim() || null, address: null })
+ if (!result) { added.error = actionError.value; actionError.value = ''; return }
+ knownCustomers.value = [...knownCustomers.value, result]; customerSearch.value = ''; form.value.customerId = result.id
+ newCustomer.value = null
+}
 async function changeStatus(action) {
  if (action === 'confirm' && (!wholeFarm.value || detail.value?.status !== 'draft')) return
  if (action === 'cancel' && !canCancel.value) return
+ if (action === 'close' && !canClose.value) return
+ if (action === 'close' && (!reason.value.trim() || reason.value.length > 4000)) { actionError.value = 'Nhập lý do đóng đơn từ 1 đến 4.000 ký tự.'; return }
+ if (action === 'close' && closePreview.value.surplus > 0 && !refundConfirmed.value) { actionError.value = 'Tích xác nhận sẽ hoàn lại phần tiền dư cho khách để đóng đơn.'; return }
  if (action === 'cancel' && (!reason.value.trim() || reason.value.length > 4000)) { actionError.value = 'Nhập lý do hủy từ 1 đến 4.000 ký tự.'; return }
- const result = await mutate(`sales-orders/${detail.value.id}/${action}`, action === 'cancel' ? { reason: reason.value.trim() } : {})
+ const refunding = action === 'cancel' && Number(detail.value.paidAmount) > 0
+ if (refunding && !refundConfirmed.value) { actionError.value = 'Tích xác nhận sẽ hoàn lại toàn bộ tiền đã thu để hủy đơn.'; return }
+ const body = action === 'cancel' ? { reason: reason.value.trim(), ...(refunding ? { refundAcknowledged: true } : {}) }
+   : action === 'close' ? { reason: reason.value.trim(), ...(closePreview.value.surplus > 0 ? { refundAcknowledged: true } : {}) } : {}
+ const result = await mutate(`sales-orders/${detail.value.id}/${action}`, body)
  if (result) { detail.value = result; detailTab.value = 'items' }
 }
 async function transact(kind) {
@@ -216,28 +278,14 @@ function clearScope() {
  Object.values(optionControllers).forEach(controller => controller.abort())
  rows.value = []; total.value = 0; detail.value = null; detailOpen.value = false; editor.value = false; customerEditor.value = false
  customerOptions.value = []; batchOptions.value = []; knownBatches.value = []; knownCustomers.value = []; form.value = {}; customerForm.value = {}; deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; attempts = {}
- editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; customerOptionsLoading.value = false; batchOptionsLoading.value = false; error.value = ''; actionError.value = ''; customerError.value = ''; batchError.value = ''; search.value = ''; status.value = customersMode.value ? '' : queryStatus(); dueOnly.value = !customersMode.value && queryDue(); page.value = 1
+ editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; customerOptionsLoading.value = false; batchOptionsLoading.value = false; error.value = ''; actionError.value = ''; customerError.value = ''; batchError.value = ''
 }
 const listScope = [() => context.farmId, () => role.value, () => context.farms.find(f => f.id === context.farmId)?.area?.id, () => auth.user?.id, () => route.path]
 watch(listScope, clearScope, { flush: 'sync' })
-watch([search, status, dueOnly, pageSize], () => { page.value = 1 }, { flush: 'sync' })
+// Search, tab, "còn nợ" and page size live in the address (useQueryState), which also returns to page 1 when they change;
+// switching farm clears them.
+watch(() => context.farmId, (_, previous) => { if (previous) filters.$reset() })
 watch([...listScope, page, pageSize, search, status, dueOnly], loadList, { immediate: true })
-// Keep the chosen tab and the "còn nợ" filter in the address so they survive a reload and can be linked to.
-function syncQuery(key, value) {
- if (customersMode.value || (route.query[key] || '') === value) return
- const query = { ...route.query }
- if (value) query[key] = value
- else delete query[key]
- router.replace({ query })
-}
-watch(status, (value) => syncQuery('status', value))
-watch(dueOnly, (value) => syncQuery('payment', value ? 'due' : ''))
-watch(() => [route.query.status, route.query.payment], () => {
- if (customersMode.value) return
- const value = queryStatus()
- if (value !== status.value) status.value = value
- if (queryDue() !== dueOnly.value) dueOnly.value = queryDue()
-})
 watch(customerSearch, () => { customerPage.value = 1 }, { flush: 'sync' })
 watch(batchSearch, () => { batchPage.value = 1 }, { flush: 'sync' })
 const reloadCustomers = () => loadOptions('customers', customerSearch.value, customerPage.value, customerOptions, knownCustomers, customerTotal, customerOptionsLoading, customerError)
@@ -264,7 +312,7 @@ onBeforeUnmount(() => {
     <div class="panel-heading"><h2>{{ customersMode ? 'Danh bạ khách hàng' : 'Đơn bán giống' }} <span class="count">{{ total }}</span></h2><v-btn icon="mdi-refresh" variant="text" size="small" :aria-label="customersMode ? 'Làm mới khách hàng' : 'Làm mới đơn bán giống'" :loading="loading" @click="loadList" /></div>
     <v-tabs v-if="!customersMode" v-model="status" color="primary" class="status-tabs" aria-label="Trạng thái đơn bán giống" show-arrows><v-tab value="">Tất cả</v-tab><v-tab v-for="tab in statusTabs" :key="tab.value" :value="tab.value">{{ tab.title }}</v-tab></v-tabs>
     <div class="list-controls">
-      <SearchAutocomplete :key="route.path + context.farmId" class="list-filter-search" v-model="search" :aria-label="customersMode ? 'Tìm tên hoặc số điện thoại khách hàng' : 'Tìm mã đơn, khách hàng hoặc số điện thoại'" :placeholder="customersMode ? 'Tìm tên hoặc số điện thoại khách hàng' : 'Tìm mã đơn, khách hàng hoặc số điện thoại'" hide-details density="compact" variant="outlined" />
+      <SearchAutocomplete :key="route.path + context.farmId" class="list-filter-search" v-model="search" :aria-label="customersMode ? 'Tìm tên hoặc số điện thoại khách hàng' : 'Tìm mã đơn, khách hàng, số điện thoại hoặc mã lô'" :placeholder="customersMode ? 'Tìm tên hoặc số điện thoại khách hàng' : 'Tìm mã đơn, khách hàng, số điện thoại hoặc mã lô'" hide-details density="compact" variant="outlined" />
       <v-chip v-if="!customersMode" class="due-filter" :color="dueOnly ? 'warning' : undefined" :variant="dueOnly ? 'tonal' : 'outlined'" :prepend-icon="dueOnly ? 'mdi-check' : 'mdi-cash-clock'" :aria-pressed="String(dueOnly)" @click="dueOnly = !dueOnly">Chỉ đơn còn nợ</v-chip>
     </div>
     <v-progress-linear v-if="loading" indeterminate color="primary" aria-label="Đang tải" />
@@ -273,15 +321,16 @@ onBeforeUnmount(() => {
     <div v-else class="table-wrap" :aria-busy="loading"><v-table class="mobile-records app-data-table sales-table"><thead><tr><template v-if="customersMode"><th>Khách hàng</th><th>Số điện thoại</th><th>Địa chỉ</th></template><template v-else><th>Đơn hàng / Khách hàng</th><th>Giao giống</th><th>Thanh toán</th><th>Người lập đơn</th><th>Trạng thái</th></template><th v-if="customersMode"><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
      <tr v-for="row in rows" :key="row.id" :tabindex="customersMode ? undefined : 0" :class="{ 'clickable-row': !customersMode }" @click="!customersMode && openDetail(row.id)" @keydown.enter.self="!customersMode && openDetail(row.id)" @keydown.space.self.prevent="!customersMode && openDetail(row.id)"><template v-if="customersMode"><td data-label="Khách hàng"><div class="person"><span class="initials">{{ initials(row.name) }}</span><strong>{{ row.name }}</strong></div></td><td data-label="Số điện thoại">{{ row.phone || 'Chưa có số điện thoại' }}</td><td class="address" data-label="Địa chỉ">{{ row.address || 'Chưa có địa chỉ' }}</td></template><template v-else>
       <td data-label="Đơn hàng / Khách hàng"><strong class="order-code">{{ row.orderCode }}</strong><small class="customer-name">{{ row.customerName || row.customer?.name || '—' }}</small><small>{{ date(row.createdAt) }} · {{ quantity(orderedQuantity(row)) }} con</small></td>
-      <td data-label="Giao giống"><v-chip size="small" :color="deliveredQuantity(row) === 0 ? 'default' : deliveryPercent(row) === 100 ? 'success' : 'info'" variant="tonal">{{ deliveryName(row) }}</v-chip><small>{{ quantity(deliveredQuantity(row)) }} / {{ quantity(orderedQuantity(row)) }} con</small><v-progress-linear :model-value="deliveryPercent(row)" color="primary" bg-color="#e8eee6" height="4" rounded class="delivery-progress" :aria-label="`Tiến độ giao ${row.orderCode}`" /></td>
+      <td data-label="Giao giống"><v-chip size="small" :color="isClosedShort(row) ? 'warning' : deliveredQuantity(row) === 0 ? 'default' : deliveryPercent(row) === 100 ? 'success' : 'info'" variant="tonal">{{ deliveryName(row) }}</v-chip><small>{{ progressText(row) }}</small><v-progress-linear :model-value="deliveryPercent(row)" color="primary" bg-color="#e8eee6" height="4" rounded class="delivery-progress" :aria-label="`Tiến độ giao ${row.orderCode}`" /></td>
       <td data-label="Thanh toán"><strong>{{ money(row.totalAmount) }}</strong><small :class="{ 'amount-due': row.paymentStatus !== 'paid' && !['draft','cancelled'].includes(row.status) }">{{ row.status === 'cancelled' ? 'Đơn đã hủy' : payNames[row.paymentStatus] }}</small><small v-if="!['draft','cancelled'].includes(row.status) && row.paymentStatus !== 'paid'">Còn {{ money(row.outstandingAmount) }}</small></td>
-      <td data-label="Người lập đơn"><div class="person"><span class="initials small">{{ initials(creatorName(row)) }}</span><span>{{ creatorName(row) }}</span></div><small>Người phụ trách đơn</small></td><td data-label="Trạng thái"><v-chip size="small" :color="statusColors[row.status]" variant="tonal">{{ names[row.status] }}</v-chip></td>
+      <td data-label="Người lập đơn"><div class="person"><span class="initials small">{{ initials(creatorName(row)) }}</span><span>{{ creatorName(row) }}</span></div><small>Người phụ trách đơn</small></td><td data-label="Trạng thái"><div class="detail-badges"><v-chip size="small" :color="statusColors[row.status]" variant="tonal">{{ names[row.status] }}</v-chip><v-chip v-if="isClosedShort(row)" size="small" color="warning" variant="tonal">Đã đóng</v-chip></div></td>
      </template><td v-if="customersMode" data-label="Thao tác"><v-btn variant="text" color="primary" size="small" :append-icon="customersMode ? 'mdi-pencil-outline' : 'mdi-chevron-right'" :aria-label="customersMode ? `Sửa khách hàng ${row.name}` : `Xem đơn ${row.orderCode}`" @click.stop="editCustomer(row)">{{ customersMode ? 'Chỉnh sửa' : 'Chi tiết' }}</v-btn></td></tr>
     </tbody></v-table></div>
     <Pagination v-model:page="page" v-model:page-size="pageSize" :total="total" :loading="loading" />
    </v-card>
 
-   <v-dialog v-model="customerEditor" max-width="600" :persistent="saving" scrollable><v-card class="operation-dialog">
+   <v-dialog v-model="quickConfirm" max-width="440"><v-card><v-card-title>Bán và thu tiền ngay?</v-card-title><v-card-text><p>Giao <strong>{{ quantity((form.items || []).reduce((sum, item) => sum + Number(item.quantity), 0)) }} con</strong> cho <strong>{{ selectedCustomer?.name }}</strong> và thu <strong>{{ money(draftTotal) }}</strong> {{ quickMethod === 'cash' ? 'tiền mặt' : 'chuyển khoản' }}.</p><p class="mt-3">Không hoàn tác được.</p></v-card-text><v-card-actions><v-spacer /><v-btn @click="quickConfirm = false">Hủy</v-btn><v-btn color="warning" variant="flat" @click="singleFlight(sendQuickSale)">Bán và thu tiền</v-btn></v-card-actions></v-card></v-dialog>
+  <v-dialog v-model="customerEditor" max-width="600" :persistent="saving" scrollable><v-card class="operation-dialog">
     <div class="dialog-heading"><div><span class="eyebrow">DANH BẠ KHÁCH HÀNG</span><h2>{{ customerForm.id ? 'Chỉnh sửa khách hàng' : 'Thêm khách hàng' }}</h2></div><v-btn icon="mdi-close" variant="text" aria-label="Đóng thông tin khách hàng" :disabled="saving" @click="customerEditor = false" /></div>
     <v-card-text><v-form id="customer-form" @submit.prevent="singleFlight(saveCustomer, $event)"><v-text-field v-model="customerForm.name" label="Tên khách hàng *" maxlength="150" :disabled="saving" /><v-text-field v-model="customerForm.phone" label="Điện thoại" maxlength="30" :disabled="saving" /><v-textarea v-model="customerForm.address" label="Địa chỉ" maxlength="4000" rows="3" :disabled="saving" /><p class="muted">Chỉ tên khách hàng là bắt buộc. Thông tin liên hệ giúp lập đơn và giao giống thuận tiện hơn.</p><v-alert v-if="actionError" type="error" variant="tonal" class="mt-4">{{ actionError }}</v-alert></v-form></v-card-text>
     <v-card-actions class="dialog-actions"><v-btn :disabled="saving" @click="customerEditor = false">Đóng</v-btn><v-btn form="customer-form" type="submit" color="primary" variant="flat" :loading="saving">Lưu khách hàng</v-btn></v-card-actions>
@@ -292,29 +341,35 @@ onBeforeUnmount(() => {
     <v-card-text><ol class="wizard-steps" aria-label="Các bước lập đơn"><li v-for="(title,index) in ['Khách hàng','Chọn giống','Kiểm tra']" :key="title" :class="{active: editorStep === index + 1, done: editorStep > index + 1}" :aria-current="editorStep === index + 1 ? 'step' : undefined"><span>{{ index + 1 }}</span>{{ title }}</li></ol>
      <v-alert v-if="optionError" type="error" variant="tonal" class="mb-4">{{ optionError }}<v-btn variant="text" @click="reloadOptions">Thử lại</v-btn></v-alert>
      <v-form id="order-form" @submit.prevent="singleFlight(editorStep < 3 ? advanceEditor : saveDraft)">
-      <section v-if="editorStep === 1" aria-label="Thông tin khách hàng của đơn"><h3 class="form-section-title">Thông tin khách hàng &amp; giao giống</h3><SearchAutocomplete v-model="customerSearch" v-model:selected="form.customerId" placeholder="Tìm khách hàng theo tên / điện thoại" label="Khách hàng *" :items="selectedCustomerOptions" item-title="name" item-value="id" :loading="optionsLoading" :disabled="saving" /><Pagination v-model:page="customerPage" :page-size="25" :sizes="[25]" :total="customerTotal" :loading="optionsLoading" /><div class="customer-preview" v-if="selectedCustomer"><v-icon icon="mdi-account-outline" /><div><strong>{{ selectedCustomer.name }}</strong><p>{{ selectedCustomer.phone || 'Chưa có số điện thoại' }} · {{ selectedCustomer.address || 'Chưa có địa chỉ' }}</p></div></div><v-text-field v-model="form.expectedDeliveryDate" type="date" label="Ngày dự kiến giao" :disabled="saving" class="mt-5" /><v-textarea v-model="form.notes" label="Ghi chú đơn hàng" rows="2" maxlength="4000" :disabled="saving" /></section>
+      <section v-if="editorStep === 1" aria-label="Thông tin khách hàng của đơn"><h3 class="form-section-title">Thông tin khách hàng &amp; giao giống</h3><SearchAutocomplete v-model="customerSearch" v-model:selected="form.customerId" placeholder="Tìm khách hàng theo tên / điện thoại" label="Khách hàng *" :items="selectedCustomerOptions" item-title="name" item-value="id" :loading="optionsLoading" :disabled="saving" /><v-btn v-if="!newCustomer" variant="tonal" color="primary" size="small" prepend-icon="mdi-account-plus-outline" class="mt-1" :disabled="saving" @click="newCustomer = { name: '', phone: '', error: '' }">Thêm khách mới</v-btn><div v-else class="mt-2" aria-label="Thêm khách mới"><div class="form-grid"><v-text-field v-model="newCustomer.name" label="Họ tên *" @update:model-value="newCustomer.error = ''" maxlength="150" autofocus :disabled="saving" @keydown.enter.prevent="singleFlight(saveNewCustomer)" /><v-text-field v-model="newCustomer.phone" label="Số điện thoại" @update:model-value="newCustomer.error = ''" maxlength="30" inputmode="tel" :disabled="saving" @keydown.enter.prevent="singleFlight(saveNewCustomer)" /></div><v-alert v-if="newCustomer.error" type="error" variant="tonal" density="compact" class="mb-3">{{ newCustomer.error }}</v-alert><div class="d-flex ga-2"><v-btn color="primary" variant="flat" size="small" :loading="saving" @click="singleFlight(saveNewCustomer)">Lưu khách</v-btn><v-btn variant="text" size="small" :disabled="saving" @click="newCustomer = null">Hủy</v-btn></div></div><Pagination v-model:page="customerPage" :page-size="25" :sizes="[25]" :total="customerTotal" :loading="optionsLoading" /><div class="customer-preview" v-if="selectedCustomer"><v-icon icon="mdi-account-outline" /><div><strong>{{ selectedCustomer.name }}</strong><p>{{ selectedCustomer.phone || 'Chưa có số điện thoại' }} · {{ selectedCustomer.address || 'Chưa có địa chỉ' }}</p></div></div><v-text-field v-model="form.expectedDeliveryDate" type="date" label="Ngày dự kiến giao" :disabled="saving" class="mt-5" /><v-textarea v-model="form.notes" label="Ghi chú đơn hàng" rows="2" maxlength="4000" :disabled="saving" /></section>
       <section v-else-if="editorStep === 2" aria-label="Các lô giống trong đơn"><h3 class="form-section-title">Chọn lô giống &amp; số lượng</h3><SearchAutocomplete v-model="batchSearch" aria-label="Tìm lô sẵn sàng bán theo mã" placeholder="Tìm lô sẵn sàng bán theo mã" :disabled="saving" /><v-alert type="info" variant="tonal" density="compact" class="mb-5">Lượng khả dụng chưa trừ các đơn nháp. Máy chủ kiểm tra và giữ lượng khi xác nhận đơn.</v-alert><article v-for="(item,index) in form.items" :key="index" class="draft-item"><div class="draft-item-heading"><strong>Lô giống {{ index + 1 }}</strong><v-btn variant="text" color="error" size="small" :disabled="saving || form.items.length === 1" :aria-label="`Xóa dòng ${index + 1}`" @click="form.items.splice(index,1)">Xóa dòng</v-btn></div><v-select v-model="item.batchId" :label="`Lô giống ${index + 1} *`" :items="selectedBatchOptions" item-value="id" :item-title="b => `${b.batchCode} · ${b.tank?.name || ''}${b.availableQuantity != null ? ' · Khả dụng: ' + quantity(b.availableQuantity) : ''}`" :disabled="saving" /><div class="form-grid"><v-text-field v-model="item.quantity" label="Số lượng (con) *" inputmode="numeric" :disabled="saving" /><v-text-field v-model="item.unitPrice" label="Đơn giá (đ) *" inputmode="decimal" :disabled="saving" /></div><div class="line-total">Thành tiền <strong>{{ money(lineAmount(item)) }}</strong></div></article><Pagination v-model:page="batchPage" :page-size="25" :sizes="[25]" :total="batchTotal" :loading="optionsLoading" /><v-btn variant="outlined" prepend-icon="mdi-plus" :disabled="saving || form.items.length >= 100" @click="form.items.push({batchId:'',quantity:'',unitPrice:''})">Thêm lô giống</v-btn></section>
-      <section v-else aria-label="Kiểm tra đơn trước khi lưu"><h3 class="form-section-title">Kiểm tra trước khi lưu</h3><dl class="review-grid"><div><dt>Khách hàng</dt><dd>{{ selectedCustomer?.name || '—' }}</dd></div><div><dt>Dự kiến giao</dt><dd>{{ formatDate(form.expectedDeliveryDate, 'Chưa chọn ngày') }}</dd></div><div><dt>Điện thoại</dt><dd>{{ selectedCustomer?.phone || '—' }}</dd></div><div><dt>Ghi chú</dt><dd class="notes">{{ form.notes || 'Không có ghi chú' }}</dd></div></dl><div class="table-wrap"><v-table class="mobile-records"><thead><tr><th>Lô giống</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody><tr v-for="(item,index) in form.items" :key="index"><td data-label="Lô giống">{{ batchName(item.batchId) }}</td><td data-label="Số lượng">{{ quantity(item.quantity) }} con</td><td data-label="Đơn giá">{{ money(item.unitPrice) }}</td><td data-label="Thành tiền">{{ money(lineAmount(item)) }}</td></tr></tbody></v-table></div><div class="review-total"><span>Tổng giá trị đơn</span><strong>{{ money(draftTotal) }}</strong></div><v-alert type="info" variant="tonal" class="mt-5">Đơn được lưu ở trạng thái Nháp, chưa giữ lượng giống. Quản lý kiểm tra và xác nhận sau khi lưu.</v-alert></section>
+      <section v-else aria-label="Kiểm tra đơn trước khi lưu"><h3 class="form-section-title">Kiểm tra trước khi lưu</h3><dl class="review-grid"><div><dt>Khách hàng</dt><dd>{{ selectedCustomer?.name || '—' }}</dd></div><div><dt>Dự kiến giao</dt><dd>{{ formatDate(form.expectedDeliveryDate, 'Chưa chọn ngày') }}</dd></div><div><dt>Điện thoại</dt><dd>{{ selectedCustomer?.phone || '—' }}</dd></div><div><dt>Ghi chú</dt><dd class="notes">{{ form.notes || 'Không có ghi chú' }}</dd></div></dl><div class="table-wrap"><v-table class="mobile-records"><thead><tr><th>Lô giống</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody><tr v-for="(item,index) in form.items" :key="index"><td data-label="Lô giống">{{ batchName(item.batchId) }}</td><td data-label="Số lượng">{{ quantity(item.quantity) }} con</td><td data-label="Đơn giá">{{ money(item.unitPrice) }}</td><td data-label="Thành tiền">{{ money(lineAmount(item)) }}</td></tr></tbody></v-table></div><div class="review-total"><span>Tổng giá trị đơn</span><strong>{{ money(draftTotal) }}</strong></div><v-radio-group v-if="canQuickSale" v-model="quickMethod" inline label="Thanh toán tại chỗ" hide-details class="mt-4" :disabled="saving"><v-radio label="Tiền mặt" value="cash" /><v-radio label="Chuyển khoản" value="bank_transfer" /></v-radio-group><v-alert type="info" variant="tonal" class="mt-5">Đơn được lưu ở trạng thái Nháp, chưa giữ lượng giống. Quản lý kiểm tra và xác nhận sau khi lưu.<template v-if="canQuickSale"> Khách mua và trả tiền tại chỗ thì bấm Bán &amp; thu tiền ngay.</template></v-alert></section>
       <v-alert v-if="actionError" type="error" variant="tonal" class="mt-4">{{ actionError }}</v-alert>
      </v-form>
-    </v-card-text><v-card-actions class="dialog-actions"><v-btn :disabled="saving" @click="editorStep === 1 ? editor = false : (editorStep--, actionError = '')">{{ editorStep === 1 ? 'Hủy' : 'Quay lại' }}</v-btn><v-btn type="submit" form="order-form" color="primary" variant="flat" :loading="saving" :disabled="optionsLoading">{{ editorStep === 3 ? 'Lưu nháp' : 'Tiếp tục' }}<v-icon v-if="editorStep < 3" icon="mdi-arrow-right" end /></v-btn></v-card-actions>
+    </v-card-text><v-card-actions class="dialog-actions"><v-btn :disabled="saving" @click="editorStep === 1 ? editor = false : (editorStep--, actionError = '')">{{ editorStep === 1 ? 'Hủy' : 'Quay lại' }}</v-btn><v-btn type="submit" form="order-form" color="primary" variant="flat" :loading="saving" :disabled="optionsLoading">{{ editorStep === 3 ? 'Lưu nháp' : 'Tiếp tục' }}<v-icon v-if="editorStep < 3" icon="mdi-arrow-right" end /></v-btn><v-btn v-if="editorStep === 3 && canQuickSale" color="warning" variant="flat" prepend-icon="mdi-cash-fast" :disabled="saving || optionsLoading" @click="askQuickSale">Bán &amp; thu tiền ngay</v-btn></v-card-actions>
    </v-card></v-dialog>
 
    <v-dialog v-model="detailOpen" max-width="1080" :persistent="saving" scrollable><v-card class="operation-dialog">
     <div class="dialog-heading"><div><span class="eyebrow">ĐƠN BÁN GIỐNG</span><h2>{{ detail?.orderCode || 'Chi tiết đơn bán giống' }}</h2><p v-if="detail">{{ creatorName(detail) }} phụ trách · {{ date(detail.createdAt) }}</p></div><v-btn icon="mdi-close" variant="text" aria-label="Đóng chi tiết đơn bán giống" :disabled="saving" @click="detailOpen = false" /></div><v-progress-linear v-if="detailLoading" indeterminate aria-label="Đang tải chi tiết" />
-    <v-card-text><v-alert v-if="actionError" type="error" variant="tonal" class="mb-5">{{ actionError }}<p v-if="detail">Nếu giao / thu tiền bị lỗi kết nối, bấm lại để gửi đúng nội dung giao dịch trước đó; các sửa đổi chưa được gửi.</p><v-btn v-else variant="text" @click="detailOpen = false">Đóng và thử lại từ danh sách</v-btn></v-alert>
-     <template v-if="detail"><div class="detail-badges"><v-chip :color="statusColors[detail.status]" size="small">{{ names[detail.status] }}</v-chip><v-chip :color="detail.paymentStatus === 'paid' ? 'success' : 'warning'" size="small" variant="tonal">{{ payNames[detail.paymentStatus] }}</v-chip></div><div class="detail-groups"><section aria-labelledby="sales-customer-heading"><h3 id="sales-customer-heading">Khách hàng &amp; giao nhận</h3><dl><div><dt>Khách hàng</dt><dd>{{ detail.customerName || detail.customer?.name || '—' }}</dd></div><div><dt>Điện thoại</dt><dd>{{ detail.customerPhone || detail.customer?.phone || '—' }}</dd></div><div><dt>Địa chỉ giao hàng</dt><dd>{{ detail.deliveryAddress || detail.customer?.address || '—' }}</dd></div></dl></section><section aria-labelledby="sales-order-heading"><h3 id="sales-order-heading">Thông tin đơn hàng</h3><dl><div><dt>Người phụ trách</dt><dd>{{ creatorName(detail) }}</dd></div><div><dt>Dự kiến giao</dt><dd>{{ formatDate(detail.expectedDeliveryDate, 'Chưa chọn ngày') }}</dd></div><div><dt>Ghi chú đơn hàng</dt><dd class="notes">{{ detail.notes || '—' }}</dd></div></dl></section></div><div class="financial-summary"><div><small>Giá trị đơn</small><strong>{{ money(detail.totalAmount) }}</strong></div><div><small>Đã thu</small><strong class="green">{{ money(detail.paidAmount) }}</strong></div><div><small>Còn phải thu</small><strong :class="{ 'amount-due': Number(detail.outstandingAmount) > 0 }">{{ money(detail.outstandingAmount) }}</strong></div></div>
-      <v-tabs v-model="detailTab" color="primary" class="detail-tabs" aria-label="Nội dung chi tiết đơn" show-arrows><v-tab value="items">Giống trong đơn</v-tab><v-tab value="deliveries">Giao hàng ({{ detail.deliveries?.length || 0 }})</v-tab><v-tab value="payments">Thu tiền ({{ detail.payments?.length || 0 }})</v-tab><v-tab v-if="canCancel" value="cancel">Hủy đơn</v-tab></v-tabs>
+    <v-card-text><v-alert v-if="actionError" type="error" variant="tonal" class="mb-5">{{ actionError }}<p v-if="detail && ['deliveries', 'payments'].includes(detailTab)">Nếu giao / thu tiền bị lỗi kết nối, bấm lại để gửi đúng nội dung giao dịch trước đó; các sửa đổi chưa được gửi.</p><v-btn v-else-if="!detail" variant="text" @click="detailOpen = false">Đóng và thử lại từ danh sách</v-btn></v-alert>
+     <template v-if="detail"><div class="detail-badges"><v-chip :color="statusColors[detail.status]" size="small">{{ names[detail.status] }}</v-chip><v-chip :color="detail.paymentStatus === 'paid' ? 'success' : 'warning'" size="small" variant="tonal">{{ payNames[detail.paymentStatus] }}</v-chip><v-chip v-if="isClosedShort(detail)" size="small" color="warning" variant="tonal">Đã đóng</v-chip></div><div class="detail-groups"><section aria-labelledby="sales-customer-heading"><h3 id="sales-customer-heading">Khách hàng &amp; giao nhận</h3><dl><div><dt>Khách hàng</dt><dd>{{ detail.customerName || detail.customer?.name || '—' }}</dd></div><div><dt>Điện thoại</dt><dd>{{ detail.customerPhone || detail.customer?.phone || '—' }}</dd></div><div><dt>Địa chỉ giao hàng</dt><dd>{{ detail.deliveryAddress || detail.customer?.address || '—' }}</dd></div></dl></section><section aria-labelledby="sales-order-heading"><h3 id="sales-order-heading">Thông tin đơn hàng</h3><dl><div><dt>Người phụ trách</dt><dd>{{ creatorName(detail) }}</dd></div><div><dt>Dự kiến giao</dt><dd>{{ formatDate(detail.expectedDeliveryDate, 'Chưa chọn ngày') }}</dd></div><div><dt>Ghi chú đơn hàng</dt><dd class="notes">{{ detail.notes || '—' }}</dd></div><template v-if="isClosedShort(detail)"><div v-if="detail.canceller"><dt>Người đóng đơn</dt><dd>{{ detail.canceller.displayName || detail.canceller.email }}</dd></div><div><dt>Thời điểm đóng</dt><dd>{{ date(detail.cancelledAt) }}</dd></div><div v-if="detail.cancellationReason"><dt>Lý do đóng</dt><dd class="notes">{{ detail.cancellationReason }}</dd></div></template></dl></section></div><div class="financial-summary"><div><small>Giá trị đơn</small><strong>{{ money(detail.totalAmount) }}</strong></div><div><small>Đã thu</small><strong class="green">{{ money(detail.paidAmount) }}</strong></div><div><small>Còn phải thu</small><strong :class="{ 'amount-due': Number(detail.outstandingAmount) > 0 }">{{ money(detail.outstandingAmount) }}</strong></div><div v-if="Number(detail.refundedAmount) > 0"><small>Đã hoàn lại khách</small><strong>{{ money(detail.refundedAmount) }}</strong></div></div>
+      <v-tabs v-model="detailTab" color="primary" class="detail-tabs" aria-label="Nội dung chi tiết đơn" show-arrows><v-tab value="items">Giống trong đơn</v-tab><v-tab value="deliveries">Giao hàng ({{ detail.deliveries?.length || 0 }})</v-tab><v-tab value="payments">Thu tiền ({{ detail.payments?.length || 0 }})</v-tab><v-tab v-if="canCancel" value="cancel">Hủy đơn</v-tab><v-tab v-if="canClose" value="close">Đóng đơn</v-tab></v-tabs>
       <section v-if="detailTab === 'items'" class="detail-tab-content"><div class="table-wrap"><LocalPages :items="detail.items || []" v-slot="{ rows: pageRows }">
-<v-table class="mobile-records"><thead><tr><th>Lô / bể</th><th>Đặt (con)</th><th>Đã giao</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody><tr v-for="item in pageRows" :key="item.id"><td data-label="Lô / bể"><strong>{{ item.batch?.batchCode }}</strong><small>{{ item.batch?.tank?.name }}</small></td><td data-label="Đặt (con)">{{ quantity(item.quantity) }}</td><td data-label="Đã giao">{{ quantity(item.deliveredQuantity) }}</td><td data-label="Đơn giá">{{ money(item.unitPrice) }}</td><td data-label="Thành tiền">{{ money(item.lineTotal) }}</td></tr></tbody></v-table>
+<v-table class="mobile-records"><thead><tr><th>Lô / bể</th><th>Đặt (con)</th><th>Đã giao</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody><tr v-for="item in pageRows" :key="item.id"><td data-label="Lô / bể"><strong>{{ item.batch?.batchCode }}</strong><small>{{ item.batch?.tank?.name }}</small></td><td data-label="Đặt (con)">{{ quantity(item.quantity) }}</td><td data-label="Đã giao">{{ quantity(item.deliveredQuantity) }}</td><td data-label="Đơn giá">{{ money(item.unitPrice) }}</td><td data-label="Thành tiền">{{ money(lineValue(detail, item)) }}</td></tr></tbody></v-table>
 </LocalPages></div><p class="muted mt-4">{{ detail.status === 'draft' ? 'Đơn nháp chưa giữ lượng giống. Xác nhận đơn để kiểm tra và giữ lượng.' : 'Ghi nhận giao thực tế theo từng đợt. Đơn tự hoàn tất khi giao đủ và thu đủ tiền.' }}</p><div class="actions mt-5"><v-btn v-if="detail.status === 'draft' && canView" variant="outlined" :disabled="saving" @click="editDraft">Sửa nháp</v-btn><v-btn v-if="detail.status === 'draft' && wholeFarm" color="primary" :loading="saving" @click="changeStatus('confirm')">Xác nhận và giữ lượng</v-btn></div></section>
-      <section v-else-if="detailTab === 'deliveries'" class="detail-tab-content"><div class="delivery-summary"><span>{{ deliveryName(detail) }}</span><strong>{{ quantity(deliveredQuantity(detail)) }} / {{ quantity(orderedQuantity(detail)) }} con</strong></div><v-progress-linear :model-value="deliveryPercent(detail)" color="primary" rounded height="5" class="mb-5" aria-label="Tiến độ giao đơn" /><v-form v-if="canDeliver" class="transaction" @submit.prevent="singleFlight(transact, 'deliveries')"><h3>Ghi nhận giao giống</h3><p class="muted mb-4">Nhập số con thực giao của từng lô trong đợt này.</p><template v-for="item in detail.items" :key="item.id"><v-text-field v-if="item.quantity > item.deliveredQuantity" v-model="deliveryRows[item.id]" :label="`${item.batch?.batchCode || 'Lô'} · Còn ${item.quantity - item.deliveredQuantity} con`" inputmode="numeric" :disabled="saving" /></template><v-textarea v-model="deliveryNotes" label="Ghi chú giao hàng" rows="2" maxlength="4000" :disabled="saving" /><v-btn color="primary" type="submit" :loading="saving">Ghi nhận giao hàng</v-btn></v-form><h3 class="history-heading">Lịch sử giao hàng</h3><p v-if="!detail.deliveries?.length" class="muted">Chưa có lần giao.</p><LocalPages :items="detail.deliveries || []" v-slot="{ rows: pageRows }">
+      <section v-else-if="detailTab === 'deliveries'" class="detail-tab-content"><div class="delivery-summary"><span>{{ deliveryName(detail) }}</span><strong>{{ progressText(detail) }}</strong></div><v-progress-linear :model-value="deliveryPercent(detail)" color="primary" rounded height="5" class="mb-5" aria-label="Tiến độ giao đơn" /><v-form v-if="canDeliver" class="transaction" @submit.prevent="singleFlight(transact, 'deliveries')"><h3>Ghi nhận giao giống</h3><p class="muted mb-4">Nhập số con thực giao của từng lô trong đợt này.</p><template v-for="item in detail.items" :key="item.id"><v-text-field v-if="item.quantity > item.deliveredQuantity" v-model="deliveryRows[item.id]" :label="`${item.batch?.batchCode || 'Lô'} · Còn ${item.quantity - item.deliveredQuantity} con`" inputmode="numeric" :disabled="saving" /></template><v-textarea v-model="deliveryNotes" label="Ghi chú giao hàng" rows="2" maxlength="4000" :disabled="saving" /><v-btn color="primary" type="submit" :loading="saving">Ghi nhận giao hàng</v-btn></v-form><h3 class="history-heading">Lịch sử giao hàng</h3><p v-if="!detail.deliveries?.length" class="muted">Chưa có lần giao.</p><LocalPages :items="detail.deliveries || []" v-slot="{ rows: pageRows }">
 <article v-for="delivery in pageRows" :key="delivery.id" class="history"><div class="history-icon"><v-icon icon="mdi-truck-delivery-outline" size="20" /></div><div><strong>{{ date(delivery.createdAt) }}</strong><small>{{ delivery.creator?.displayName || delivery.creator?.email || delivery.createdBy }}</small><p v-for="item in delivery.items" :key="item.id">{{ detail.items.find(i => i.id === item.orderItemId)?.batch?.batchCode || item.orderItemId }}: {{ quantity(item.quantity) }} con</p><p class="notes">{{ delivery.notes }}</p></div></article>
 </LocalPages></section>
       <section v-else-if="detailTab === 'payments'" class="detail-tab-content"><v-form v-if="canPay" class="transaction" @submit.prevent="singleFlight(transact, 'payments')"><h3>Ghi nhận thu tiền</h3><div class="form-grid mt-5"><v-text-field v-model="payment.amount" label="Số tiền (đ) *" inputmode="decimal" :disabled="saving" /><v-select v-model="payment.method" label="Hình thức" :items="[{title:'Tiền mặt',value:'cash'},{title:'Chuyển khoản',value:'bank_transfer'}]" :disabled="saving" /></div><v-textarea v-model="paymentNotes" label="Ghi chú thu tiền" rows="2" maxlength="4000" :disabled="saving" /><v-btn color="primary" type="submit" :loading="saving">Ghi nhận thu tiền</v-btn></v-form><p v-else-if="!wholeFarm" class="muted">Chỉ chủ trại hoặc quản lý trại được ghi nhận khoản thu.</p><h3 class="history-heading">Lịch sử thu tiền</h3><p v-if="!detail.payments?.length" class="muted">Chưa có khoản thu.</p><LocalPages :items="detail.payments || []" v-slot="{ rows: pageRows }">
 <article v-for="receipt in pageRows" :key="receipt.id" class="history"><div class="history-icon"><v-icon icon="mdi-cash-check" size="20" /></div><div><strong class="green">{{ money(receipt.amount) }} · {{ receipt.method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản' }}</strong><small>{{ date(receipt.createdAt) }} · {{ receipt.creator?.displayName || receipt.creator?.email || receipt.createdBy }}</small><p class="notes">{{ receipt.notes }}</p></div></article>
 </LocalPages></section>
-      <section v-else-if="detailTab === 'cancel' && canCancel" class="detail-tab-content"><v-alert type="warning" variant="tonal" class="mb-5">Chỉ hủy đơn chưa giao giống và chưa thu tiền. Hủy đơn sẽ giải phóng lượng giống đã giữ.</v-alert><v-textarea v-model="reason" label="Lý do hủy *" maxlength="4000" rows="3" :disabled="saving" /><v-btn color="error" variant="outlined" :disabled="saving" @click="changeStatus('cancel')">Hủy đơn bán giống</v-btn></section>
+      <section v-else-if="detailTab === 'close' && canClose" class="detail-tab-content"><v-alert type="warning" variant="tonal" class="mb-5">Dùng khi phần còn lại của đơn không giao được. Đơn sẽ <strong>thu nhỏ về số đã giao</strong>, phần chưa giao được trả về lô. Phần đã giao và đã thu không đổi. Không hoàn tác được.</v-alert>
+        <div class="table-wrap"><v-table class="mobile-records"><thead><tr><th>Lô</th><th>Đặt (con)</th><th>Đã giao</th><th>Bỏ (con)</th><th>Giá trị bỏ</th></tr></thead><tbody><tr v-for="row in closePreview.rows" :key="row.id"><td data-label="Lô">{{ row.lot }}</td><td data-label="Đặt">{{ row.ordered }}</td><td data-label="Đã giao">{{ row.delivered }}</td><td data-label="Bỏ"><strong>{{ row.dropped }}</strong></td><td data-label="Giá trị bỏ">{{ money(row.droppedValue.toFixed(2)) }}</td></tr></tbody></v-table></div>
+        <p class="mt-4">Tổng đơn: <s>{{ money(detail.totalAmount) }}</s> → <strong>{{ money(closePreview.newTotal.toFixed(2)) }}</strong></p>
+        <v-alert v-if="closePreview.surplus > 0" type="info" variant="tonal" class="my-4">Đơn đã thu {{ money(detail.paidAmount) }}, vượt giá trị đã giao. Đóng đơn nghĩa là hoàn lại <strong>{{ money(closePreview.surplus.toFixed(2)) }}</strong> cho khách. Hãy ghi cách hoàn (tiền mặt hoặc chuyển khoản, số tham chiếu) vào lý do.</v-alert>
+        <v-checkbox v-if="closePreview.surplus > 0" v-model="refundConfirmed" :label="`Tôi xác nhận sẽ hoàn lại ${money(closePreview.surplus.toFixed(2))} cho khách`" :disabled="saving" hide-details class="mb-3" />
+        <v-textarea v-model="reason" label="Lý do đóng đơn *" maxlength="4000" rows="3" :disabled="saving" /><v-btn color="error" variant="outlined" :disabled="saving" @click="changeStatus('close')">Đóng đơn</v-btn></section>
+      <section v-else-if="detailTab === 'cancel' && canCancel" class="detail-tab-content"><v-alert type="warning" variant="tonal" class="mb-5">Chỉ hủy đơn chưa giao giống. Hủy đơn sẽ giải phóng lượng giống đã giữ.</v-alert><v-alert v-if="Number(detail.paidAmount) > 0" type="info" variant="tonal" class="mb-5">Đơn đã thu {{ money(detail.paidAmount) }}. Hủy đơn nghĩa là hoàn lại toàn bộ số tiền này cho khách. Hãy ghi cách hoàn (tiền mặt hoặc chuyển khoản, số tham chiếu) vào lý do hủy.</v-alert><v-checkbox v-if="Number(detail.paidAmount) > 0" v-model="refundConfirmed" :label="`Tôi xác nhận sẽ hoàn lại ${money(detail.paidAmount)} cho khách`" :disabled="saving" hide-details class="mb-3" /><v-textarea v-model="reason" label="Lý do hủy *" maxlength="4000" rows="3" :disabled="saving" /><v-btn color="error" variant="outlined" :disabled="saving" @click="changeStatus('cancel')">Hủy đơn bán giống</v-btn></section>
      </template>
     </v-card-text><v-card-actions class="dialog-actions"><v-btn :disabled="saving" @click="detailOpen = false">Đóng</v-btn></v-card-actions>
    </v-card></v-dialog>

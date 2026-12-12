@@ -8,6 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
+import { formatNumber } from '../../../utils/number.js'
 
 const props = defineProps({ tankId: { type: String, default: '' } })
 const farmContext = useFarmContext()
@@ -52,7 +53,7 @@ function farmUrl(suffix = '') {
 }
 
 function formatAmount(value, maximumFractionDigits = 3) {
-  return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits })
+  return formatNumber(value || 0, { maximumFractionDigits })
 }
 
 

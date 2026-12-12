@@ -12,6 +12,7 @@ import { showToast } from '../../composables/toast.js'
 import { useAlertRealtime } from '../../composables/alert-realtime.js'
 import { api } from '../../services/api.js'
 import { summarizeMeasurementGroups } from '../../utils/measurement-alerts.js'
+import { formatNumber } from '../../utils/number.js'
 
 const context = useFarmContext()
 const auth = useAuth()
@@ -60,7 +61,7 @@ let optionsController
 let actionController
 const url = (farmId, suffix = '') => `/farms/${encodeURIComponent(farmId)}/environment-thresholds/alerts${suffix}`
 const dateTime = value => formatDateTime(value)
-const valueText = value => value === null || value === undefined ? '—' : Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 3 })
+const valueText = value => value === null || value === undefined ? '—' : formatNumber(value, { maximumFractionDigits: 3 })
 function notifyRefresh() { window.dispatchEvent(new Event('alerts:refresh')) }
 
 async function loadList() {

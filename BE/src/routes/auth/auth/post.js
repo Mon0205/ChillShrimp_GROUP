@@ -1,11 +1,12 @@
 import { asyncHandler } from '../../../middlewares/async-handler.js'
+import { loginRateLimit } from '../../../middlewares/rate-limit.middleware.js'
 import { login, logout } from '../../../controllers/auth/auth/index.js'
 import { createExpressRequestContext, withAuthContext } from '../../../middlewares/auth-context.js'
 import { issueAlertSocketTicket } from '../../../realtime/alert-socket-ticket.js'
 import { getMe } from '../../../services/auth/auth.service.js'
 
 export function registerLogin(router) {
-  router.post('/login', asyncHandler(login))
+  router.post('/login', loginRateLimit, asyncHandler(login))
 }
 
 export function registerLogout(router) {

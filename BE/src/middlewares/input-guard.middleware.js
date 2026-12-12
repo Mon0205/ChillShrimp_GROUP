@@ -19,6 +19,13 @@ function assertSafeBody(body) {
   }
 }
 
+// Express 5 leaves req.body undefined when a request carries no JSON. Services read fields straight off the body,
+// so an empty body is made an empty object and the usual "field is required" answers (400) apply.
+export function defaultBody(req, _res, next) {
+  req.body ??= {}
+  next()
+}
+
 // Rejects input PostgreSQL or Prisma cannot take, before it turns into a server error.
 export function rejectUnsafeInput(req, _res, next) {
   // Route parameters are not parsed yet here, so the encoded null is looked up in the raw URL.

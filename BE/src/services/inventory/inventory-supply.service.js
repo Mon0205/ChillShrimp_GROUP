@@ -94,7 +94,30 @@ export async function updateInventorySupply(operation) {
   const input = parseInput(operation.input, { partial: true })
   if (input.unitPrice !== undefined) input.unitPrice = toDecimal(input.unitPrice)
   if (input.minThreshold !== undefined) input.minThreshold = toDecimal(input.minThreshold)
-  const supply = await prisma.inventorySupply.update({ where: { id: existing.id }, data: input })
+  // A new unit or category re-labels every quantity already recorded (100 kg would become 100 g) and changes
+  // which logs may use the supply. Once the supply has stock or any history, only the other fields can change.
+  const changesMeaning = (input.unit !== undefined && input.unit.toLowerCase() !== existing.unit.trim().toLowerCase())
+    || (input.category !== undefined && input.category !== existing.category)
+  const supply = await prisma.$transaction(async (tx) => {
+    if (changesMeaning) {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT "id" FROM "inventory_supplies"
+        WHERE "id" = CAST(${existing.id} AS UUID) AND "farm_id" = CAST(${operation.farmId} AS UUID) FOR UPDATE`)
+      const current = await tx.inventorySupply.findFirst({ where: { id: existing.id, farmId: operation.farmId } })
+      if (!current) throw createHttpError(404, 'Không tìm thấy vật tư trong trang trại.')
+      const used = { supplyId: existing.id }
+      const [transactions, requests, feedings, treatments] = await Promise.all([
+        tx.inventoryTransaction.count({ where: used }),
+        tx.inventorySupplyRequest.count({ where: used }),
+        tx.feedingLog.count({ where: used }),
+        tx.treatmentLog.count({ where: used }),
+      ])
+      if (!current.quantity.isZero() || transactions || requests || feedings || treatments) {
+        throw createHttpError(409, 'Vật tư đã có tồn kho hoặc lịch sử sử dụng nên không thể đổi đơn vị hoặc loại vật tư. Hãy tạo vật tư mới với đơn vị đúng.')
+      }
+    }
+    return tx.inventorySupply.update({ where: { id: existing.id }, data: input })
+  })
   return serializeSupply(supply)
 }
 

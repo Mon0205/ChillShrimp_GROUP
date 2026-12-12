@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from 'node:util'
+import { releaseTankIfIdle } from '../farms/pond-tank.service.js'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
-import { uuid, text, fields, statuses, pagination, normalizeCustomer, normalizeOrder, normalizeDelivery, normalizePayment } from '../../utils/sales.validation.js'
+import { uuid, text, fields, statuses, pagination, normalizeCustomer, normalizeOrder, normalizeDelivery, normalizePayment, normalizeClose, normalizeQuickSale } from '../../utils/sales.validation.js'
 import { findOwingOrderIds } from './revenue-report.service.js'
+import { formatNumber } from '../../utils/number.js'
 
 const actor = { select: { id: true, displayName: true, email: true } }
 const include = {
@@ -17,7 +19,16 @@ const decimal = value => new Prisma.Decimal(value)
 export function serializeOrder(order) {
   const paid = (order.payments || []).reduce((sum, payment) => sum.plus(payment.amount), decimal(0))
   const total = decimal(order.totalAmount)
-  return { ...order, totalAmount: total.toString(), paidAmount: paid.toString(), outstandingAmount: total.minus(paid).toString(), paymentStatus: paid.gte(total) ? 'paid' : paid.gt(0) ? 'partial' : 'unpaid',
+  // Cancelling an order that took money means the money was handed back in full: the payments stay listed
+  // for the record, but nothing counts as collected or owed any more.
+  const refunded = order.status === 'cancelled' && paid.gt(0)
+  // Closing a part-delivered order shrinks it to what was delivered. Money taken beyond that was handed back,
+  // and normal payments can never go over the total, so any surplus is that refund.
+  const surplus = !refunded && paid.gt(total) ? paid.minus(total) : decimal(0)
+  const refundedAmount = refunded ? paid : surplus
+  return { ...order, totalAmount: total.toString(), paidAmount: refunded ? '0' : surplus.gt(0) ? total.toString() : paid.toString(), refundedAmount: refundedAmount.toString(),
+    outstandingAmount: refunded || surplus.gt(0) ? '0' : total.minus(paid).toString(),
+    paymentStatus: refunded ? 'refunded' : paid.gte(total) ? 'paid' : paid.gt(0) ? 'partial' : 'unpaid',
     items: order.items.map(item => ({ ...item, unitPrice: item.unitPrice.toString(), lineTotal: item.lineTotal.toString() })),
     payments: (order.payments || []).map(({ requestPayload, ...payment }) => ({ ...payment, amount: payment.amount.toString() })),
     deliveries: (order.deliveries || []).map(({ requestPayload, ...delivery }) => delivery),
@@ -67,7 +78,8 @@ function saleable(batch) {
 }
 async function refreshStatus(tx,order) {
   const current=await tx.salesOrder.findUnique({where:{id:order.id},include})
-  const all=current.items.every(item=>item.deliveredQuantity===item.quantity)
+  // A closed order (cancelledAt set) has nothing left to deliver, although it keeps the quantities that were ordered.
+  const all=Boolean(current.cancelledAt)||current.items.every(item=>item.deliveredQuantity===item.quantity)
   const paid=current.payments.reduce((sum,payment)=>sum.plus(payment.amount),decimal(0))
   const status=all?(paid.gte(current.totalAmount)?'completed':'delivered'):current.items.some(item=>item.deliveredQuantity>0)?'partially_delivered':'confirmed'
   await tx.salesOrder.update({where:{id:current.id},data:{status}})
@@ -102,6 +114,7 @@ export async function listSalesBatches(operation) {
   role(operation);const q=search(operation)
   return await pageResult(operation,prisma.seedBatch,{status:'ready_for_sale',tank:{...tankScope(operation),status:'active',deletedAt:null,OR:[{areaId:null},{area:{is:{status:'active'}}}]},...(q?{batchCode:{contains:q,mode:'insensitive'}}:{})},{include:{tank:true},orderBy:[{batchCode:'asc'},{id:'asc'}]},b=>({...b,availableQuantity:b.currentEstimatedQuantity-b.reservedQuantity}))
 }
+// The search box also matches the code of a lot in the order, so the orders holding a lot can be found before ending it.
 export async function listSalesOrders(operation) {
   role(operation); const q=search(operation)
   // One status, or several separated by commas ("confirmed,partially_delivered" = waiting for delivery).
@@ -111,7 +124,7 @@ export async function listSalesOrders(operation) {
   const payment=operation.filters.payment
   if(payment!==undefined&&payment!==''&&payment!=='due') throw createHttpError(400,'Bộ lọc thanh toán không hợp lệ.')
   const owing=payment==='due'?{id:{in:await findOwingOrderIds(operation.farmId)}}:{}
-  return await pageResult(operation,prisma.salesOrder,{...orderScope(operation),...owing,...(status.length?{status:status.length===1?status[0]:{in:status}}:{}),...(q?{OR:[{orderCode:{contains:q,mode:'insensitive'}},{customerName:{contains:q,mode:'insensitive'}},{customerPhone:{contains:q,mode:'insensitive'}}]}:{})},{include,orderBy:[{createdAt:'desc'},{id:'desc'}]},serializeOrder)
+  return await pageResult(operation,prisma.salesOrder,{...orderScope(operation),...owing,...(status.length?{status:status.length===1?status[0]:{in:status}}:{}),...(q?{OR:[{orderCode:{contains:q,mode:'insensitive'}},{customerName:{contains:q,mode:'insensitive'}},{customerPhone:{contains:q,mode:'insensitive'}},{items:{some:{batch:{batchCode:{contains:q,mode:'insensitive'}}}}}]}:{})},{include,orderBy:[{createdAt:'desc'},{id:'desc'}]},serializeOrder)
 }
 export async function getSalesOrder(operation) {role(operation);return serializeOrder(await findOrder(prisma,operation))}
 async function draftData(tx,operation,input) {
@@ -162,16 +175,52 @@ export async function confirmSalesOrder(operation) {
   return result
 }
 export async function cancelSalesOrder(operation) {
-  role(operation);fields(operation.input,['reason']);const reason=text(operation.input.reason,4000,true)
+  role(operation);fields(operation.input,['reason','refundAcknowledged']);const reason=text(operation.input.reason,4000,true)
   const result=await transaction(async tx=>{
     const order=await lockOrder(tx,operation)
     if(order.status==='confirmed') role(operation,true)
-    if(!['draft','confirmed'].includes(order.status)||order.items.some(item=>item.deliveredQuantity>0)||order.payments.length) throw createHttpError(409,'Chỉ hủy phiếu chưa giao và chưa thu tiền; cần hoàn tiền nếu đã nhận cọc.')
+    if(!['draft','confirmed'].includes(order.status)||order.items.some(item=>item.deliveredQuantity>0)) throw createHttpError(409,'Chỉ hủy được phiếu chưa giao hàng.')
+    // Money already taken is handed back in full: the person cancelling has to confirm that.
+    if(order.payments.length&&operation.input.refundAcknowledged!==true) throw createHttpError(400,'Phiếu đã thu tiền: cần xác nhận hoàn lại toàn bộ số tiền đã thu để hủy.')
     if(order.status==='confirmed') {
       await lockBatches(tx,operation,order.items.map(item=>item.batchId))
       for(const item of order.items) await tx.seedBatch.update({where:{id:item.batchId},data:{reservedQuantity:{decrement:item.quantity}}})
     }
     await tx.salesOrder.update({where:{id:order.id},data:{status:'cancelled',cancelledBy:operation.actor.id,cancelledAt:new Date(),cancellationReason:reason}})
+    return replyOrder(tx,operation)
+  })
+  return result
+}
+// Amounts in the notes and the messages are written the way the screens show them: 70 000, not 70000.00.
+const vnd=value=>formatNumber(value.toNumber(),{maximumFractionDigits:2})
+// Ends a part-delivered order whose rest will not be delivered: the lines keep what was ordered, the order is worth
+// only what was delivered, the fish held for the rest go back to the lot, and money taken beyond the new total counts as handed back. Revenue does not move:
+// it comes from the deliveries, which are left alone. Closing is cancelling the rest, so who, when and why go into the
+// cancel columns (a line is also added to the notes). A closed order has cancelledAt while its status is not 'cancelled':
+// look for really cancelled orders by status, never by cancelledAt.
+export async function closeSalesOrder(operation) {
+  role(operation,true);const input=normalizeClose(operation.input)
+  const result=await transaction(async tx=>{
+    const order=await lockOrder(tx,operation)
+    if(order.status!=='partially_delivered') throw createHttpError(409,'Chỉ đóng được phiếu đã giao một phần. Phiếu chưa giao thì dùng Hủy đơn.')
+    const batches=await lockBatches(tx,operation,order.items.map(item=>item.batchId))
+    const newTotal=order.items.reduce((sum,item)=>sum.plus(item.unitPrice.mul(item.deliveredQuantity)),decimal(0))
+    const paid=order.payments.reduce((sum,payment)=>sum.plus(payment.amount),decimal(0))
+    const surplus=paid.minus(newTotal)
+    if(surplus.gt(0)&&!input.refundAcknowledged) throw createHttpError(400,`Số tiền đã thu vượt giá trị đã giao ${vnd(surplus)} đ: cần xác nhận hoàn lại phần dư để đóng phiếu.`)
+    const dropped=[]
+    for(const item of order.items) {
+      const drop=item.quantity-item.deliveredQuantity
+      if(!drop) continue
+      const batch=batches.get(item.batchId)
+      if(batch.reservedQuantity<drop) throw createHttpError(409,'Lượng giữ của lô không khớp với phiếu; tải lại và thử lại.')
+      await tx.seedBatch.update({where:{id:item.batchId},data:{reservedQuantity:{decrement:drop}}})
+      dropped.push(`${formatNumber(drop)} con lô ${batch.batchCode}`)
+    }
+    const when=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'}).format(new Date())
+    const line=`[Đóng đơn giao thiếu ${when} bởi ${operation.actor.email||operation.actor.id}] Lý do: ${input.reason}. Bỏ ${dropped.join(', ')}.${surplus.gt(0)?` Hoàn lại ${vnd(surplus)} đ.`:''}`
+    await tx.salesOrder.update({where:{id:order.id},data:{totalAmount:newTotal,cancelledBy:operation.actor.id,cancelledAt:new Date(),cancellationReason:input.reason,notes:order.notes?`${order.notes}\n${line}`:line}})
+    await refreshStatus(tx,order)
     return replyOrder(tx,operation)
   })
   return result
@@ -197,10 +246,7 @@ export async function createSalesDelivery(operation) {
       const remaining=batch.currentEstimatedQuantity-line.quantity
       await tx.seedBatch.update({where:{id:batch.id},data:{currentEstimatedQuantity:{decrement:line.quantity},reservedQuantity:{decrement:line.quantity},...(remaining===0?{status:'sold'}:{})}})
       await tx.salesOrderItem.update({where:{id:line.orderItemId},data:{deliveredQuantity:{increment:line.quantity}}})
-      if(remaining===0){
-        const open=await tx.seedBatch.count({where:{tankId:batch.tankId,status:{in:['active','ready_for_sale']}}})
-        if(!open) await tx.pondTank.update({where:{id:batch.tankId},data:{status:'cleaning'}})
-      }
+      if(remaining===0) await releaseTankIfIdle(tx,batch.tankId)
     }
     await tx.salesDelivery.create({data:{orderId:order.id,idempotencyKey:input.idempotencyKey,requestPayload:payload(input),notes:input.notes,createdBy:operation.actor.id,items:{create:input.items}}})
     await refreshStatus(tx,order)
@@ -223,4 +269,35 @@ export async function createSalesPayment(operation) {
     return replyOrder(tx,operation)
   })
   return result
+}
+// A customer who takes the fish and pays at once: the order is created, confirmed, delivered in full and paid in full
+// in one transaction, so a failure leaves nothing behind. It cannot be undone, like any delivery or payment.
+export async function quickSale(operation) {
+  role(operation,true);const input=normalizeQuickSale(operation.input)
+  const request=payload(input)
+  return transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.idempotencyKey}, 0))`
+    const sent=await tx.salesDelivery.findUnique({where:{idempotencyKey:input.idempotencyKey}})
+    if(sent) {
+      samePayload(sent,request,sent.orderId)
+      return replyOrder(tx,{...operation,orderId:sent.orderId})
+    }
+    const data=await draftData(tx,operation,input.order)
+    // Read again now that the lots are locked: these are the figures the sale is checked against.
+    const batches=await lockBatches(tx,operation,input.order.items.map(item=>item.batchId))
+    for(const item of input.order.items) {
+      const batch=batches.get(item.batchId)
+      if(batch.currentEstimatedQuantity-batch.reservedQuantity<item.quantity) throw createHttpError(409,'Lô không đủ số lượng khả dụng để bán.')
+      const remaining=batch.currentEstimatedQuantity-item.quantity
+      await tx.seedBatch.update({where:{id:batch.id},data:{currentEstimatedQuantity:{decrement:item.quantity},...(remaining===0?{status:'sold'}:{})}})
+      if(remaining===0) await releaseTankIfIdle(tx,batch.tankId)
+    }
+    const actor=operation.actor.id
+    const order=await tx.salesOrder.create({data:{...data,items:{create:data.items.create.map(item=>({...item,deliveredQuantity:item.quantity}))},
+      farmId:operation.farmId,orderCode:`BG-${randomUUID()}`,status:'completed',createdBy:actor,confirmedBy:actor,confirmedAt:new Date()},include})
+    const stamp={orderId:order.id,idempotencyKey:input.idempotencyKey,requestPayload:request,createdBy:actor}
+    await tx.salesDelivery.create({data:{...stamp,notes:null,items:{create:order.items.map(item=>({orderItemId:item.id,quantity:item.quantity}))}}})
+    await tx.salesPayment.create({data:{...stamp,amount:data.totalAmount,method:input.method,notes:null}})
+    return replyOrder(tx,{...operation,orderId:order.id})
+  })
 }

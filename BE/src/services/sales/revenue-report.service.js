@@ -1,3 +1,4 @@
+import { VIETNAM_OFFSET_MS, vietnamDay } from '../../utils/vietnam-day.js'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
@@ -8,7 +9,6 @@ import { createHttpError } from '../../utils/http.js'
 // Definitions: docs/superpowers/specs/2026-11-21-revenue-report-design.md.
 // The dashboard uses getRevenueSummary; the Revenue tab adds the per-lot table and the combined view.
 
-const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000 // Vietnam has no daylight saving time
 const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/
 export const MAX_MONTHS = 24
 export const DEFAULT_REPORT_MONTHS = 6
@@ -95,7 +95,7 @@ export function parseDay(value, label = 'Ngày') {
 
 const addDays = (day, count) => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10)
 const dayStart = (day) => new Date(Date.parse(`${day}T00:00:00Z`) - VIETNAM_OFFSET_MS)
-export const vietnamDay = (now = new Date()) => new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 10)
+export { vietnamDay }
 export const weekMonday = (day) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
 
 function dayRange(filters, now, period) {
@@ -168,7 +168,7 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
   const { keys, start, end } = periodsBetween(period, from, to)
   const inFarms = inFarmsSql(farmIds)
 
-  const [deliveredRows, orderValueRows, collectedRows, outstandingRows] = await prisma.$transaction([
+  const [deliveredRows, orderValueRows, collectedRows, outstandingRows, refundRows, surplusRows] = await prisma.$transaction([
     prisma.$queryRaw(Prisma.sql`
       SELECT o."farm_id"::text AS "farmId", ${periodSql('d."created_at"', period)} AS "month",
              COALESCE(SUM(di."quantity" * oi."unit_price"), 0)::text AS "revenue",
@@ -201,12 +201,34 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
       LEFT JOIN ${paidPerOrderSql} paid ON paid."order_id" = o."id"
       WHERE ${inFarms} AND o."status" IN (${Prisma.join(OPEN_ORDER_STATUSES)})
       GROUP BY 1`),
+    // A cancelled order that took money gave it all back: take it off "collected" in the period of the cancellation.
+    prisma.$queryRaw(Prisma.sql`
+      SELECT o."farm_id"::text AS "farmId", ${periodSql('o."cancelled_at"', period)} AS "month",
+             COALESCE(SUM(paid."amount"), 0)::text AS "refunded"
+      FROM "sales_orders" o
+      JOIN ${paidPerOrderSql} paid ON paid."order_id" = o."id"
+      WHERE ${inFarms} AND o."status" = 'cancelled' AND o."cancelled_at" >= ${start} AND o."cancelled_at" < ${end}
+      GROUP BY 1, 2`),
+    // Closing a part-delivered order shrinks it, and what was paid beyond the new total was handed back. Payments can
+    // never pass the total otherwise, so an order that took more than its total is a closed one. Its last update is
+    // the closing (nothing can be added to it after), which gives the period of the refund.
+    prisma.$queryRaw(Prisma.sql`
+      SELECT o."farm_id"::text AS "farmId", ${periodSql('o."updated_at"', period)} AS "month",
+             COALESCE(SUM(paid."amount" - o."total_amount"), 0)::text AS "excessRefunded"
+      FROM "sales_orders" o
+      JOIN ${paidPerOrderSql} paid ON paid."order_id" = o."id"
+      WHERE ${inFarms} AND o."status" <> 'cancelled' AND paid."amount" > o."total_amount"
+        AND o."updated_at" >= ${start} AND o."updated_at" < ${end}
+      GROUP BY 1, 2`),
   ])
 
   const byMonth = new Map()
   const byFarm = new Map()
   const totals = new Map()
-  for (const row of [...deliveredRows, ...orderValueRows, ...collectedRows]) {
+  // Money handed back (cancelled orders, and the surplus of closed ones) comes off what was collected, in the period it happened.
+  const handedBack = (rows, field) => rows.map((row) => ({ farmId: row.farmId, month: row.month, collected: decimal(row[field]).neg().toString() }))
+  const refundedRows = [...handedBack(refundRows, 'refunded'), ...handedBack(surplusRows, 'excessRefunded')]
+  for (const row of [...deliveredRows, ...orderValueRows, ...collectedRows, ...refundedRows]) {
     addFigures(byMonth, row.month, row)
     addFigures(byFarm, row.farmId, row)
     addFigures(totals, 'all', row)
@@ -253,12 +275,13 @@ export async function getRevenueByBatch({ farmId, from, to, period = 'month' }) 
       WHERE ${inFarm} AND d."created_at" >= ${start} AND d."created_at" < ${end}
       GROUP BY oi."batch_id"
     ), ordered AS (
-      SELECT oi."batch_id", SUM(oi."quantity")::bigint AS "quantity"
+      SELECT oi."batch_id", SUM(CASE WHEN o."cancelled_at" IS NULL THEN oi."quantity" ELSE oi."delivered_quantity" END)::bigint AS "quantity"
       FROM "sales_order_items" oi
       JOIN "sales_orders" o ON o."id" = oi."order_id"
       WHERE ${inFarm} AND o."confirmed_at" >= ${start} AND o."confirmed_at" < ${end}
         AND o."status" NOT IN (${Prisma.join(NOT_ORDER_VALUE_STATUSES)})
       GROUP BY oi."batch_id"
+      HAVING SUM(CASE WHEN o."cancelled_at" IS NULL THEN oi."quantity" ELSE oi."delivered_quantity" END) > 0
     )
     SELECT b."id" AS "batchId", b."batch_code" AS "batchCode", b."status" AS "batchStatus",
            t."code" AS "tankCode", t."name" AS "tankName",

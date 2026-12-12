@@ -25,6 +25,8 @@ export async function sendInvitationEmail({ to, farmName, token }) {
     port: Number(process.env.SMTP_PORT || 587),
     secure: Number(process.env.SMTP_PORT) === 465,
     auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    // The library's own limits are minutes long, far longer than someone waits for a button.
+    connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 15000,
   })
   await transporter.sendMail({
     from: process.env.SMTP_FROM,

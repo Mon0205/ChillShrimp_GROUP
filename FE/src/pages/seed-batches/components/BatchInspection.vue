@@ -21,8 +21,16 @@ const canReview = computed(() => selectedAiInspection.value?.status === 'complet
 // Same rule as the backend (STALE_PROCESSING_MS): still `processing` 10 minutes after the photo was
 // saved means the analysis was cut off, so it may be started again.
 const STALE_PROCESSING_MS = 10 * 60 * 1000
+// A clock that moves while the dialog is open, so the retry button appears without reopening it.
+const now = ref(Date.now())
+watch(inspectionDialog, (open, _previous, onCleanup) => {
+  if (!open) return
+  now.value = Date.now()
+  const timer = setInterval(() => { now.value = Date.now() }, 5000)
+  onCleanup(() => clearInterval(timer))
+}, { immediate: true })
 const isStuck = (inspection) => inspection?.status === 'processing' && inspectionAnalyzingId.value !== inspection.id &&
-  Date.now() - new Date(inspection.createdAt).getTime() > STALE_PROCESSING_MS
+  now.value - new Date(inspection.createdAt).getTime() > STALE_PROCESSING_MS
 const canAnalyze = computed(() => ['pending', 'failed'].includes(selectedAiInspection.value?.status) || isStuck(selectedAiInspection.value))
 const canDelete = computed(() => ['pending', 'failed'].includes(selectedAiInspection.value?.status) && canChange.value)
 const review = ref({ manualCount: '', sampleVolumeMl: '' })

@@ -1,15 +1,16 @@
+import { formatNumber } from '../../utils/number.js'
 // Small formatters shared by the dashboard components (Vietnamese number style, money in đồng).
 
-export const money = (value) => `${Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} đ`
-export const count = (value) => Number(value || 0).toLocaleString('vi-VN')
-export const amount = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
+export const money = (value) => `${formatNumber(value || 0, { maximumFractionDigits: 0 })} đ`
+export const count = (value) => formatNumber(value || 0)
+export const amount = (value) => formatNumber(value || 0, { maximumFractionDigits: 1 })
 
 // Short money for chart labels: "210 tr", "1,2 tỷ".
 export function compactMoney(value) {
   const number = Number(value || 0)
-  if (number >= 1e9) return `${(number / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tỷ`
-  if (number >= 1e6) return `${(number / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} tr`
-  if (number >= 1e3) return `${(number / 1e3).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} nghìn`
+  if (number >= 1e9) return `${formatNumber(number / 1e9, { maximumFractionDigits: 1 })} tỷ`
+  if (number >= 1e6) return `${formatNumber(number / 1e6, { maximumFractionDigits: 0 })} tr`
+  if (number >= 1e3) return `${formatNumber(number / 1e3, { maximumFractionDigits: 0 })} nghìn`
   return '0'
 }
 

@@ -8,6 +8,7 @@ import { api } from '../../services/api.js'
 import { toDateInput } from '../../utils/datetime.js'
 import { defaultRange, periodLabel, PERIODS, rangeProblem } from '../../utils/report-period.js'
 import { downloadXlsx } from '../../utils/xlsx.js'
+import { formatNumber } from '../../utils/number.js'
 
 // Cost tab (owner and farm manager only). Material cost = supplies handed out by the warehouse (usage
 // transactions, quantity × the unit price recorded then), the same rule as the dashboard. Profit here is
@@ -36,17 +37,17 @@ const canView = computed(() => REPORT_ROLES.includes(selectedFarm.value?.role))
 const rangeError = computed(() => rangeProblem(period.value, from.value, to.value))
 const periodName = computed(() => PERIODS[period.value].toLowerCase())
 
-const money = (value) => `${Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} đ`
-const quantity = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })
-const percent = (value) => (value === null || value === undefined ? '—' : `${Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`)
+const money = (value) => `${formatNumber(value || 0, { maximumFractionDigits: 0 })} đ`
+const quantity = (value) => formatNumber(value || 0, { maximumFractionDigits: 3 })
+const percent = (value) => (value === null || value === undefined ? '—' : `${formatNumber(value, { maximumFractionDigits: 1 })}%`)
 const categoryName = (value) => categoryNames[value] || value
 const tankName = (row) => (row.tank ? `${row.tank.code} · ${row.tank.name}` : 'Không gắn ao/bể')
 const label = (key) => periodLabel(key, period.value)
 function shortMoney(value) {
   const number = Number(value || 0)
-  if (Math.abs(number) >= 1e6) return `${(number / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: Math.abs(number) >= 1e7 ? 0 : 1 })} tr`
-  if (Math.abs(number) >= 1e3) return `${(number / 1e3).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} nghìn`
-  return number.toLocaleString('vi-VN')
+  if (Math.abs(number) >= 1e6) return `${formatNumber(number / 1e6, { maximumFractionDigits: Math.abs(number) >= 1e7 ? 0 : 1 })} tr`
+  if (Math.abs(number) >= 1e3) return `${formatNumber(number / 1e3, { maximumFractionDigits: 0 })} nghìn`
+  return formatNumber(number)
 }
 // The axis top is the next "round" value above the highest bar.
 function niceMax(value) {

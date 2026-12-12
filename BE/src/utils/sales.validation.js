@@ -18,10 +18,10 @@ function quantity(value) {
   if (!Number.isInteger(value) || value <= 0 || value > 2147483647) throw createHttpError(400, 'Số lượng phải là số nguyên dương.')
   return value
 }
-function money(value, positive = false) {
+function money(value, positive = false, label = 'Số tiền') {
   if (typeof value !== 'string' || !/^\d{1,16}(\.\d{1,2})?$/.test(value)) throw createHttpError(400, 'Tiền phải là chuỗi số, tối đa 2 chữ số thập phân.')
   const result = new Prisma.Decimal(value)
-  if (positive && !result.greaterThan(0)) throw createHttpError(400, 'Số tiền phải lớn hơn 0.')
+  if (positive && !result.greaterThan(0)) throw createHttpError(400, `${label} phải lớn hơn 0.`)
   return result
 }
 function items(value, key, map) {
@@ -47,11 +47,16 @@ export function normalizeOrder(body) {
     date = new Date(`${raw}T00:00:00Z`)
     if (Number.isNaN(date.getTime()) || date.toISOString().slice(0,10) !== raw) throw createHttpError(400, 'Ngày không hợp lệ.')
   }
-  return { customerId: uuid(body.customerId), expectedDeliveryDate: date, notes: text(body.notes), items: items(body.items, 'batchId', item => ({ unitPrice: money(item.unitPrice) })) }
+  return { customerId: uuid(body.customerId), expectedDeliveryDate: date, notes: text(body.notes), items: items(body.items, 'batchId', item => ({ unitPrice: money(item.unitPrice, true, 'Đơn giá') })) }
 }
 export function normalizeDelivery(body) {
   fields(body, ['idempotencyKey', 'items', 'notes'])
   return { idempotencyKey: uuid(body.idempotencyKey), notes: text(body.notes), items: items(body.items, 'orderItemId', () => ({})).sort((a,b) => a.orderItemId.localeCompare(b.orderItemId)) }
+}
+export function normalizeClose(body) {
+  fields(body, ['reason', 'refundAcknowledged'])
+  if (body.refundAcknowledged !== undefined && typeof body.refundAcknowledged !== 'boolean') throw createHttpError(400, 'Xác nhận hoàn tiền không hợp lệ.')
+  return { reason: text(body.reason, 4000, true), refundAcknowledged: body.refundAcknowledged === true }
 }
 export function normalizePayment(body) {
   fields(body, ['idempotencyKey', 'amount', 'method', 'notes'])
@@ -62,4 +67,11 @@ export function pagination(query) {
   const page = query.page === undefined ? 1 : Number(query.page), limit = query.limit === undefined ? 50 : Number(query.limit)
   if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100 || (!Number.isSafeInteger((page-1)*limit) || (page-1)*limit > 2147483647)) throw createHttpError(400, 'page/limit không hợp lệ.')
   return { page, limit, skip: (page-1)*limit }
+}
+// A sale paid and handed over on the spot: an order plus how it was paid. The amount is never sent, the server works it out.
+export function normalizeQuickSale(body) {
+  fields(body, ['idempotencyKey', 'customerId', 'items', 'method', 'notes', 'expectedDeliveryDate'])
+  if (!['cash','bank_transfer'].includes(body.method)) throw createHttpError(400, 'Phương thức thanh toán không hợp lệ.')
+  const { idempotencyKey, method, ...order } = body
+  return { idempotencyKey: uuid(idempotencyKey), method, order: normalizeOrder(order) }
 }

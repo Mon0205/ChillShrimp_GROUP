@@ -1,3 +1,4 @@
+import { assertEventTime } from './event-time.js'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export function normalizeInventoryRequestInput(body) {
@@ -35,5 +36,6 @@ export function normalizeInventoryAdjustmentInput(body) {
   if (!reason || reason.length > 4000) throw new Error('Lý do điều chỉnh là bắt buộc và tối đa 4.000 ký tự.')
   const transactionDate = new Date(body.transactionDate)
   if (typeof body.transactionDate !== 'string' || !body.transactionDate.trim() || Number.isNaN(transactionDate.getTime())) throw new Error('Thời điểm điều chỉnh không hợp lệ.')
+  assertEventTime(transactionDate, 'Thời điểm điều chỉnh')
   return { supplyId: body.supplyId, quantity: body.direction === 'decrease' ? -amount : amount, transactionDate, reason }
 }

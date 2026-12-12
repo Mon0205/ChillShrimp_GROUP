@@ -5,10 +5,12 @@ import InventoryTabs from '../../components/inventory-tabs/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import LoadingIndicator from '../../components/loading/index.vue'
 import AppShell from '../../components/shell/index.vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, toRefs, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
+import { useQueryState } from '../../composables/query-state.js'
 import { api } from '../../services/api.js'
+import { formatNumber } from '../../utils/number.js'
 
 const farmContext = useFarmContext()
 const farms = ref([])
@@ -16,8 +18,8 @@ const supplies = ref([])
 const areas = ref([])
 const tanks = ref([])
 const requests = ref([])
-const page = ref(1)
-const pageSize = ref(10)
+const filters = useQueryState({ page: 1, pageSize: 10 })
+const { page, pageSize } = toRefs(filters)
 const total = ref(0)
 const loading = ref(true)
 const submitting = ref(false)
@@ -44,7 +46,7 @@ const positiveQuantity = (value) => Number.isFinite(Number(value)) && Number(val
 const required = (value) => Boolean(value) || 'Trường này là bắt buộc.'
 
 function farmUrl(path) { return `/farms/${encodeURIComponent(farmId.value)}${path}` }
-function quantity(value) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) }
+function quantity(value) { return formatNumber(value || 0, { maximumFractionDigits: 3 }) }
 function dateTime(value) { return formatDateTime(value) }
 
 async function load() {
@@ -133,10 +135,10 @@ async function processRequest() {
   } finally { processing.value = false }
 }
 
-watch(page, () => { loadFarmData().catch(error => showToast(error.message, 'error')) })
-watch(pageSize, () => { if (page.value === 1) loadFarmData().catch(error => showToast(error.message, 'error')); else page.value = 1 })
+// A new page size already returns to page 1 (see useQueryState).
+watch([page, pageSize], () => { loadFarmData().catch(error => showToast(error.message, 'error')) })
 watch(selectedAreaId, () => { form.value.tankId = '' })
-watch(farmId, () => { detailDialog.value = false; selectedRequest.value = null; page.value = 1; form.value = { supplyId: '', areaId: '', tankId: '', quantity: '', notes: '' }; loadFarmData().catch((error) => showToast(error.message, 'error')) })
+watch(farmId, (_, previous) => { detailDialog.value = false; selectedRequest.value = null; if (previous) page.value = 1; form.value = { supplyId: '', areaId: '', tankId: '', quantity: '', notes: '' }; loadFarmData().catch((error) => showToast(error.message, 'error')) })
 onMounted(load)
 </script>
 
@@ -149,6 +151,7 @@ onMounted(load)
       <InventoryTabs />
       <LoadingIndicator v-if="loading" />
       <div v-else-if="!farmId" class="state-message">Chọn trang trại để xem yêu cầu.</div>
+      <div v-else-if="!hasStockRoles" class="permission-empty">Vai trò hiện tại không có quyền xem yêu cầu vật tư.</div>
       <template v-else>
         <section v-if="canCreate" class="request-form">
           <h2>Tạo yêu cầu</h2>

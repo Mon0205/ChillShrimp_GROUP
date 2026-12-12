@@ -1,3 +1,4 @@
+import { assertEventTime } from './event-time.js'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export function normalizeWaterChangeLogInput(body) {
@@ -22,6 +23,7 @@ export function normalizeWaterChangeLogInput(body) {
   if (typeof body.performedAt !== 'string' || !body.performedAt.trim() || Number.isNaN(performedAt.getTime())) {
     throw new Error('Thời điểm thay nước không hợp lệ.')
   }
+  assertEventTime(performedAt, 'Thời điểm thay nước')
   const notes = body.notes == null ? null : typeof body.notes === 'string' ? body.notes.trim() || null : undefined
   if (notes === undefined || (notes && notes.length > 4000)) throw new Error('Ghi chú phải là chuỗi và tối đa 4.000 ký tự.')
 
