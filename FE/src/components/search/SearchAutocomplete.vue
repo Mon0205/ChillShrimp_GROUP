@@ -34,7 +34,11 @@ function select(value) {
     @update:model-value="select"
     @input="searchSuggestions"
     @click:clear="setDraft('')"
-  />
+  >
+    <template v-if="$slots.item" #item="slotProps">
+      <slot name="item" v-bind="slotProps" />
+    </template>
+  </v-autocomplete>
   <v-text-field
     v-else
     :model-value="draft"

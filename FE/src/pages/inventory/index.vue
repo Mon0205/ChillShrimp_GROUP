@@ -1,15 +1,17 @@
 <script setup>
 import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
 import { singleFlight } from '../../utils/single-flight.js'
+import StockImport from './StockImport.vue'
 import InventoryTabs from '../../components/inventory-tabs/index.vue'
 import Pagination from '../../components/pagination/index.vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import LoadingIndicator from '../../components/loading/index.vue'
 import AppShell from '../../components/shell/index.vue'
 import { useInventory } from './composables/useInventory.js'
 
 const model = useInventory()
-const { supplies, loading, listLoading, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, deletingSupply, farmId, canManage, pageCount, categoryOptions, categoryNames, formatNumber, loadSupplies, openCreate, openEdit, openImport, openImportHistory, openAdjustment, openAdjustmentHistory, deleting, deleteSupply, saving, dialog, formRef, editingSupply, form, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, saveSupply, ref, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, requiredRule, importQuantityRule, importPriceRule, importDateRule, submitImport, formatDateTime, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, adjustmentQuantityRule, adjustmentDateRule, submitAdjustment } = model
+const importDialogRef = ref(null)
+const { supplies, loading, listLoading, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, deletingSupply, farmId, canManage, pageCount, categoryOptions, categoryNames, formatNumber, loadSupplies, openCreate, openEdit, openImportHistory, openAdjustment, openAdjustmentHistory, deleting, deleteSupply, saving, dialog, formRef, editingSupply, form, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, saveSupply, importTarget, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, requiredRule, formatDateTime, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, adjustmentQuantityRule, adjustmentDateRule, submitAdjustment } = model
 const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable":false},{"title":"Nhóm","key":"category","sortable":false},{"title":"Đơn vị","key":"unit","sortable":false},{"title":"Tồn hiện tại","key":"quantity","sortable":false},{"title":"Đơn giá","key":"unitPrice","sortable":false},{"title":"Ngưỡng cảnh báo","key":"minThreshold","sortable":false},{"title":"Thao tác","key":"actions","sortable":false,"align":"end"}].filter(header => canManage.value || header.key !== 'actions'))
 </script>
 
@@ -20,8 +22,9 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
       <header class="page-heading">
         <div class="section-page-title"><div><span class="page-kicker">KHO VẬT TƯ</span><h1>Kho vật tư</h1></div></div>
       <div class="page-actions list-actions">
-          <v-btn v-if="canManage && farmId" color="primary" prepend-icon="mdi-plus" @click="openCreate">Thêm vật tư</v-btn></div>
-</header>
+          <StockImport ref="importDialogRef" v-if="canManage && farmId" :key="farmId" :farm-id="farmId" @imported="loadSupplies" @create-supply="openCreate" />
+      </div>
+      </header>
       <InventoryTabs />
 
 
@@ -46,7 +49,7 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
               <td data-label="Đơn giá">{{ formatNumber(item.unitPrice, 2) }}</td>
               <td data-label="Ngưỡng cảnh báo">{{ formatNumber(item.minThreshold) }} {{ item.unit }}</td>
               <td v-if="canManage" class="action-col" data-label="Thao tác">
-                <v-btn icon="mdi-tray-arrow-down" variant="text" size="small" :aria-label="`Nhập kho ${item.name}`" title="Nhập kho" @click="openImport(item)" />
+                <v-btn icon="mdi-tray-arrow-down" variant="text" size="small" :aria-label="`Nhập kho ${item.name}`" title="Nhập kho" @click="importDialogRef?.openDialog(item)" />
                 <v-btn icon="mdi-history" variant="text" size="small" :aria-label="`Lịch sử nhập kho ${item.name}`" title="Lịch sử nhập kho" @click="openImportHistory(item)" />
                 <v-btn icon="mdi-swap-vertical" variant="text" size="small" :aria-label="`Điều chỉnh tồn ${item.name}`" title="Điều chỉnh tồn kho" @click="openAdjustment(item)" />
                 <v-btn icon="mdi-history" variant="text" size="small" :aria-label="`Lịch sử điều chỉnh ${item.name}`" title="Lịch sử điều chỉnh" @click="openAdjustmentHistory(item)" />
@@ -81,26 +84,7 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
           <v-card-actions><v-spacer /><v-btn variant="text" :disabled="saving" @click="dialog = false">Hủy</v-btn><v-btn color="primary" :loading="saving" @click="saveSupply">Lưu</v-btn></v-card-actions>
         </v-card>
       </v-dialog>
-    <v-dialog v-model="importDialog" max-width="580">
-        <v-card class="form-card">
-          <v-btn class="form-dialog-close" type="button" icon="mdi-close" size="small" variant="text" aria-label="Đóng form" :disabled="importing" @click="importDialog = false" />
-          <v-card-title>Nhập kho{{ importTarget ? ` · ${importTarget.name}` : '' }}</v-card-title>
-          <v-card-text>
-            <v-form ref="importFormRef" @submit.prevent="singleFlight(submitImport, $event)">
-              <div class="form-grid">
-                <v-text-field :model-value="importTarget?.unit" label="Đơn vị" readonly />
-                <v-text-field v-model="importForm.quantity" type="number" min="0.001" max="999999999.999" step="0.001" label="Số lượng nhập *" :rules="[requiredRule('Số lượng nhập'), importQuantityRule]" />
-                <v-text-field v-model="importForm.unitPrice" type="number" min="0" max="9999999999.99" step="0.01" label="Đơn giá nhập *" :rules="[requiredRule('Đơn giá nhập'), importPriceRule]" />
-                <v-text-field v-model="importForm.transactionDate" type="datetime-local" label="Thời gian nhập *" :rules="[importDateRule]" />
-                <v-textarea v-model="importForm.notes" label="Ghi chú / mã hóa đơn" rows="2" maxlength="4000" counter="4000" class="full-width" />
-              </div>
-            </v-form>
-            <p class="import-note">Lịch sử nhập kho được lưu; tồn hiện tại và đơn giá vật tư được cập nhật cùng giao dịch.</p>
-          </v-card-text>
-          <v-card-actions><v-spacer /><v-btn variant="text" :disabled="importing" @click="importDialog = false">Hủy</v-btn><v-btn color="primary" :loading="importing" @click="submitImport">Xác nhận nhập</v-btn></v-card-actions>
-        </v-card>
-      </v-dialog>
-<v-dialog v-model="importHistoryDialog" max-width="760">
+      <v-dialog v-model="importHistoryDialog" max-width="760">
         <v-card class="form-card">
           <v-btn class="form-dialog-close" type="button" icon="mdi-close" size="small" variant="text" aria-label="Đóng hộp thoại" @click="importHistoryDialog = false" />
           <v-card-title>Lịch sử nhập kho{{ importTarget ? ` · ${importTarget.name}` : '' }}</v-card-title>
@@ -204,7 +188,6 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
 
 
 
-.import-note { margin:8px 0 0; color:#71827e; font-size:12px; line-height:1.5; }
 
 
 h1 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }
