@@ -145,6 +145,7 @@ Các giới hạn bổ sung:
 | Tạo yêu cầu vật tư | Không | Không | Khu | Không | Không |
 | Duyệt cấp/từ chối yêu cầu | Trại | Trại | Không | Không | Trại |
 
+- Giao diện ẩn trang "Danh mục vật tư" với Quản lý khu vực và Kỹ thuật viên, và trang "Yêu cầu vật tư" với Kỹ thuật viên (gõ thẳng địa chỉ thì trang báo không có quyền và không tải dữ liệu). Quyền đọc danh mục qua API giữ nguyên vì form nhật ký cho ăn, thuốc dùng nó.
 - Chỉ Quản lý khu vực tạo yêu cầu, cho đúng khu vực và ao/bể được giao. Chủ trại/admin, Quản lý trại và Nhân viên kho không dùng quyền cao hơn để tạo yêu cầu thay ở API này.
 - Người tạo yêu cầu không được tự duyệt bằng vai trò Quản lý khu vực.
 - Vật tư, khu vực và ao/bể trong yêu cầu phải thuộc cùng trại; ao/bể phải thuộc khu vực nhận vật tư.

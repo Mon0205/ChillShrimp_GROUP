@@ -9,7 +9,7 @@ import AppShell from '../../components/shell/index.vue'
 import { useInventory } from './composables/useInventory.js'
 
 const model = useInventory()
-const { supplies, loading, listLoading, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, deletingSupply, farmId, canManage, pageCount, categoryOptions, categoryNames, formatNumber, loadSupplies, openCreate, openEdit, openImport, openImportHistory, openAdjustment, openAdjustmentHistory, deleting, deleteSupply, saving, dialog, formRef, editingSupply, form, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, saveSupply, ref, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, requiredRule, importQuantityRule, importPriceRule, importDateRule, submitImport, formatDateTime, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, adjustmentQuantityRule, adjustmentDateRule, submitAdjustment } = model
+const { supplies, loading, listLoading, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, deletingSupply, farmId, canView, canManage, pageCount, categoryOptions, categoryNames, formatNumber, loadSupplies, openCreate, openEdit, openImport, openImportHistory, openAdjustment, openAdjustmentHistory, deleting, deleteSupply, saving, dialog, formRef, editingSupply, form, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, saveSupply, ref, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, requiredRule, importQuantityRule, importPriceRule, importDateRule, submitImport, formatDateTime, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, adjustmentQuantityRule, adjustmentDateRule, submitAdjustment } = model
 const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable":false},{"title":"Nhóm","key":"category","sortable":false},{"title":"Đơn vị","key":"unit","sortable":false},{"title":"Tồn hiện tại","key":"quantity","sortable":false},{"title":"Đơn giá","key":"unitPrice","sortable":false},{"title":"Ngưỡng cảnh báo","key":"minThreshold","sortable":false},{"title":"Thao tác","key":"actions","sortable":false,"align":"end"}].filter(header => canManage.value || header.key !== 'actions'))
 </script>
 
@@ -25,7 +25,8 @@ const tableHeaders = computed(() => [{"title":"Vật tư","key":"name","sortable
       <InventoryTabs />
 
 
-      <v-card class="list-card" elevation="0">
+      <div v-if="!loading && farmId && !canView" class="permission-empty">Vai trò hiện tại không có quyền xem danh mục vật tư.</div>
+      <v-card v-else class="list-card" elevation="0">
       <div class="list-controls">
         <SearchAutocomplete :key="farmId" class="list-filter-search" aria-label="Tìm vật tư" placeholder="Tìm vật tư" v-model="query" density="compact" variant="outlined" hide-details />
         <v-select :model-value="categoryFilter || null" @update:model-value="categoryFilter = $event ?? ''" :items="categoryOptions" aria-label="Nhóm vật tư" placeholder="Nhóm vật tư" clearable density="compact" variant="outlined" hide-details />

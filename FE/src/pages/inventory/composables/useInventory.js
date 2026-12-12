@@ -47,6 +47,8 @@ export function useInventory() {
   const farmId = computed({ get: () => farmContext.farmId, set: selectFarm })
   const selectedFarm = computed(() => farms.value.find((farm) => farm.id === farmId.value))
   const role = computed(() => selectedFarm.value?.role || '')
+  // The screen only: the API still lets area managers and technicians read supplies, the care-log forms need the list.
+  const canView = computed(() => ['OWNER', 'FARM_MANAGER', 'WAREHOUSE_STAFF'].includes(role.value))
   const canManage = computed(() => ['OWNER', 'FARM_MANAGER', 'WAREHOUSE_STAFF'].includes(role.value))
   const pageCount = computed(() => Math.max(1, pagination.value.pageCount || 1))
   const categoryOptions = [
@@ -101,7 +103,7 @@ export function useInventory() {
   let supplyListRequest = 0
   async function loadSupplies() {
     const request = ++supplyListRequest
-    if (!farmId.value) { supplies.value = []; listLoading.value = false; return }
+    if (!farmId.value || !canView.value) { supplies.value = []; listLoading.value = false; return }
     listLoading.value = true
     error.value = ''
     try {
@@ -277,5 +279,5 @@ async function openImportHistory(supply, requestedPage = 1, requestedSize = 10) 
   watch([farmId, pageSize, categoryFilter, lowStockOnly, query, page], loadSupplies)
   onMounted(loadPage)
 
-  return { supplies, loading, listLoading, saving, deleting, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, dialog, formRef, editingSupply, deletingSupply, form, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, farmId, canManage, pageCount, categoryOptions, categoryNames, requiredRule, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, importQuantityRule, importPriceRule, importDateRule, adjustmentQuantityRule, adjustmentDateRule, formatNumber, loadSupplies, openCreate, openEdit, openImport, submitImport, openImportHistory, openAdjustment, submitAdjustment, openAdjustmentHistory, formatDateTime, saveSupply, deleteSupply, ref }
+  return { supplies, loading, listLoading, saving, deleting, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, dialog, formRef, editingSupply, deletingSupply, form, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, farmId, canView, canManage, pageCount, categoryOptions, categoryNames, requiredRule, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, importQuantityRule, importPriceRule, importDateRule, adjustmentQuantityRule, adjustmentDateRule, formatNumber, loadSupplies, openCreate, openEdit, openImport, submitImport, openImportHistory, openAdjustment, submitAdjustment, openAdjustmentHistory, formatDateTime, saveSupply, deleteSupply, ref }
 }

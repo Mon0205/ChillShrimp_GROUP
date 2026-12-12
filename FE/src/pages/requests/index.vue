@@ -151,6 +151,7 @@ onMounted(load)
       <InventoryTabs />
       <LoadingIndicator v-if="loading" />
       <div v-else-if="!farmId" class="state-message">Chọn trang trại để xem yêu cầu.</div>
+      <div v-else-if="!hasStockRoles" class="permission-empty">Vai trò hiện tại không có quyền xem yêu cầu vật tư.</div>
       <template v-else>
         <section v-if="canCreate" class="request-form">
           <h2>Tạo yêu cầu</h2>

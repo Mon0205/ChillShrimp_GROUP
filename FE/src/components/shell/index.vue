@@ -132,7 +132,7 @@ async function signOut() {
         <v-list-item v-if="canViewSeedBatches" to="/seed-batches" prepend-icon="mdi-view-column-outline" title="Giai đoạn lô giống" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewCareLogs" to="/care-logs" prepend-icon="mdi-notebook-outline" title="Nhật kí chăm sóc" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewSeedBatches" to="/quality-checks" prepend-icon="mdi-flask-outline" title="Kiểm tra AI" rounded="lg" @click="closeMobileDrawer" />
-        <v-list-item v-if="canViewInventory" to="/inventory-supplies" :active="['/inventory-supplies', '/inventory-requests', '/inventory-usage'].includes(route.path)" prepend-icon="mdi-archive-outline" title="Kho vật tư" rounded="lg" @click="closeMobileDrawer" />
+        <v-list-item v-if="canViewInventory" :to="['AREA_MANAGER', 'TECHNICIAN'].includes(role) ? '/inventory-usage' : '/inventory-supplies'" :active="['/inventory-supplies', '/inventory-requests', '/inventory-usage'].includes(route.path)" prepend-icon="mdi-archive-outline" title="Kho vật tư" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewSeedSuppliers" to="/sales-orders" :active="['/sales-orders', '/customers', '/sales-revenue', '/sales-cost'].includes(route.path)" prepend-icon="mdi-cart-outline" title="Khách hàng & đơn hàng" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewSeedSuppliers" to="/seed-suppliers" prepend-icon="mdi-truck-outline" title="Nhà cung cấp giống" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewFeedingReport" to="/feeding-report" prepend-icon="mdi-chart-bar" title="Báo cáo cho ăn" rounded="lg" @click="closeMobileDrawer" />
