@@ -74,10 +74,10 @@ test('another email is not touched when one is closed', async () => {
   assert.equal(rows[0].status, 'pending')
 })
 
-test('the list shows only invitations still waiting', async () => {
+test('the list shows the expired invitations too, and says which they are', async () => {
   fakePrisma([invitation({ id: 'live' }), expired({ id: 'old' })])
   const list = await listInvitations({ filters: { farmId: FARM }, membership: owner.membership })
-  assert.deepEqual(list.map((row) => row.id), ['live'])
+  assert.deepEqual(list.map((row) => [row.id, row.expired]), [['live', false], ['old', true]])
 })
 
 test('the email check says available for an expired invitation and pending for a live one', async () => {

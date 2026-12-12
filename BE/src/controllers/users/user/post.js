@@ -27,3 +27,8 @@ export async function resetPasswordWithOtp(req, res) {
   const result = await passwordService.resetPasswordWithOtp({ actor: req.auth, input: req.body })
   return sendData(res, result)
 }
+
+export async function resendInvitation(req, res) {
+  await userService.resendInvitation({ invitationId: req.params.invitationId, actor: req.auth })
+  return res.status(204).end()
+}

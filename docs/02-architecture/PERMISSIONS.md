@@ -56,6 +56,7 @@ Mã role trong Prisma Client, backend, dữ liệu API và frontend dùng chữ 
 | Tạo lời mời | Các vai trò | Các vai trò trừ `OWNER` | Chỉ Kỹ thuật viên cùng khu | Không | Không |
 | Xem danh sách lời mời | Trại | Trại | Khu | Không | Không |
 | Thu hồi lời mời | Trại | Trừ lời mời Chủ trại | Chỉ lời mời Kỹ thuật viên cùng khu | Không | Không |
+| Mời lại lời mời đã hết hạn | Trại | Trừ lời mời Chủ trại | Chỉ lời mời Kỹ thuật viên cùng khu | Không | Không |
 
 Các giới hạn bổ sung:
 
@@ -66,6 +67,7 @@ Các giới hạn bổ sung:
 - `AREA_MANAGER` và `TECHNICIAN` bắt buộc có khu vực thuộc trại. `OWNER`, `FARM_MANAGER`, `WAREHOUSE_STAFF` không gắn khu vực.
 - Luồng mời mới hiện từ chối email đã có user ứng dụng; không dùng luồng này để ghép tài khoản có sẵn sang trại khác.
 - Lời mời cần token hợp lệ, chưa bị thu hồi, chưa dùng và chưa hết hạn; hiệu lực tối đa 24 giờ. API nhận lời mời là API công khai dựa trên token, không yêu cầu đăng nhập sẵn.
+- Lời mời hết hạn vẫn hiện trong danh sách với trạng thái "Hết hạn". "Mời lại" giữ nguyên dòng đó, đổi liên kết (liên kết cũ hết dùng được) và thêm 24 giờ; nó không được tính là đang chờ khi còn hết hạn.
 - Nhận lời mời và thu hồi dùng cập nhật trạng thái có điều kiện, tránh ghi đè nhau khi chạy đồng thời.
 - Nếu lần nhận trước chỉ tạo được tài khoản xác thực bên ngoài, lần thử lại có thể xác thực đúng mật khẩu và email trước khi tạo user/membership. Không bỏ qua kiểm tra lời mời.
 

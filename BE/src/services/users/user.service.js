@@ -154,12 +154,20 @@ export async function checkInvitationEmail({ filters = {} }) {
 export async function listInvitations({ filters = {}, membership }) {
   const farmId = filters.farmId
   if (!farmId) throw createHttpError(400, 'Thiếu mã trại.')
+  // Expired ones are listed too, marked, so they can be sent again. Everywhere else they do not count as waiting.
   const invitations = await prisma.farmInvitation.findMany({
-    where: pendingInvitation({ farmId, ...(membership.role === 'AREA_MANAGER' ? { areaId: membership.areaId } : {}) }),
+    where: { status: 'pending', farmId, ...(membership.role === 'AREA_MANAGER' ? { areaId: membership.areaId } : {}) },
     select: { id: true, email: true, role: true, expiresAt: true, createdAt: true, area: { select: { id: true, code: true, name: true } } },
     orderBy: { createdAt: 'desc' },
   })
-  return invitations
+  const now = new Date()
+  return invitations.map((invitation) => ({ ...invitation, expired: invitation.expiresAt <= now }))
+}
+
+// A new link for an invitation: the token goes in the email, only its hash is kept. It works for one day.
+function newInvitationToken() {
+  const token = crypto.randomBytes(32).toString('hex')
+  return { token, tokenHash: crypto.createHash('sha256').update(token).digest('hex'), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) }
 }
 
 const validEmail = (value) => typeof value === 'string' && /^\S+@\S+\.\S+$/.test(value)
@@ -191,14 +199,13 @@ export async function createInvitation({ input = {}, membership, actor }) {
   if (user) throw createHttpError(409, 'Email này đã có tài khoản trong hệ thống.')
   if (pending) throw createHttpError(409, 'Email này đã có lời mời đang chờ.')
   assertInvitationEmailAvailable()
-  const token = crypto.randomBytes(32).toString('hex')
+  const { token, tokenHash, expiresAt } = newInvitationToken()
   const invitation = await prisma.$transaction(async (tx) => {
     // An older invitation for the same email that ran out is closed, so only the new one is left waiting.
     await tx.farmInvitation.updateMany({ where: { farmId, email, status: 'pending', expiresAt: { lte: new Date() } }, data: { status: 'cancelled' } })
     return tx.farmInvitation.create({ data: {
       farmId, email, role, areaId, invitedBy: actor.id,
-      tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      tokenHash, expiresAt,
     } })
   })
   try {
@@ -350,5 +357,40 @@ export async function revokeInvitation({ invitationId, actor }) {
   assertCanManageMember(membership, invitation, invitation.farmId)
   const revoked = await prisma.farmInvitation.updateMany({ where: { id: invitation.id, status: 'pending', role: invitation.role, areaId: invitation.areaId, farm: writableFarm(actor, membership) }, data: { status: 'cancelled' } })
   if (!revoked.count) throw createHttpError(409, 'Lời mời đã được sử dụng hoặc đã bị thu hồi.')
+  return undefined
+}
+
+// Sends an expired invitation again: the same row gets a new link and another day. The old link stops working.
+export async function resendInvitation({ invitationId, actor }) {
+  const invitation = await prisma.farmInvitation.findUnique({ where: { id: invitationId } })
+  if (!invitation || invitation.status !== 'pending') throw createHttpError(404, 'Không tìm thấy lời mời đang chờ.')
+  const membership = await loadMembership({ farmId: invitation.farmId, actor })
+  assertCanManageMember(membership, invitation, invitation.farmId)
+  const { id, farmId, email, role, areaId } = invitation
+  if (invitation.expiresAt > new Date()) throw createHttpError(409, 'Lời mời vẫn còn hạn, chưa cần mời lại.')
+  await assertAreaActive(farmId, areaId)
+  const [user, waiting, farm] = await Promise.all([
+    prisma.user.findUnique({ where: { email } }),
+    prisma.farmInvitation.findFirst({ where: pendingInvitation({ farmId, email }) }),
+    prisma.farm.findUnique({ where: { id: farmId } }),
+  ])
+  if (user) throw createHttpError(409, 'Email này đã có tài khoản trong hệ thống.')
+  if (waiting) throw createHttpError(409, 'Email này đã có lời mời đang chờ.')
+  assertInvitationEmailAvailable()
+  const { token, tokenHash, expiresAt } = newInvitationToken()
+  // Only while it is still expired, so of two presses at once just one gets through and one email goes out.
+  const renewed = await prisma.farmInvitation.updateMany({
+    where: { id, status: 'pending', expiresAt: { lte: new Date() }, role, areaId, farm: writableFarm(actor, membership) },
+    data: { tokenHash, expiresAt, invitedBy: actor.id },
+  })
+  if (!renewed.count) throw createHttpError(409, 'Lời mời vừa được thay đổi. Hãy tải lại trang.')
+  try {
+    await sendInvitationEmail({ to: email, farmName: farm.name, token })
+  } catch (error) {
+    // Nobody received the new link: put the invitation back as expired so it can be sent again.
+    await prisma.farmInvitation.updateMany({ where: { id, tokenHash }, data: { tokenHash: invitation.tokenHash, expiresAt: invitation.expiresAt, invitedBy: invitation.invitedBy } })
+    console.error('Invitation email failed:', error.message)
+    throw createHttpError(502, 'Không gửi được email mời. Vui lòng thử lại.')
+  }
   return undefined
 }
