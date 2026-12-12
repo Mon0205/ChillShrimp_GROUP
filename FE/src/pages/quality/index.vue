@@ -1,7 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import AppShell from '../../components/shell/index.vue'
 import LoadingIndicator from '../../components/loading/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import DateRange from '../care/components/DateRange.vue'
@@ -106,7 +105,6 @@ onMounted(() => { loadOptions(); loadRows() })
 </script>
 
 <template>
-  <AppShell>
     <header class="page-header"><div class="section-page-title"><div><span class="page-kicker">CHẤT LƯỢNG</span><h1>Kiểm tra AI</h1></div></div><div v-if="canView" class="page-actions list-actions">
         <v-btn color="primary" prepend-icon="mdi-plus" @click="batchId = ''; chooseBatch = true">Tải ảnh AI</v-btn>
       </div>
@@ -159,7 +157,6 @@ onMounted(() => { loadOptions(); loadRows() })
       </v-card>
     </v-dialog>
     <Inspection :model="model" />
-  </AppShell>
 </template>
 
 <style scoped>

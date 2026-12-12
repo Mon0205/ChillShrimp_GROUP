@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import Pagination from './index.vue'
+import PaginationControls from './PaginationControls.vue'
 
 const props = defineProps({ items: { type: Array, required: true } })
 const page = ref(1)
@@ -13,5 +13,5 @@ const rows = computed(() => props.items.slice((page.value - 1) * pageSize.value,
 
 <template>
   <slot :rows="rows" />
-  <Pagination v-if="items.length > 10" v-model:page="page" v-model:page-size="pageSize" :total="items.length" />
+  <PaginationControls v-if="items.length > 10" v-model:page="page" v-model:page-size="pageSize" :total="items.length" />
 </template>

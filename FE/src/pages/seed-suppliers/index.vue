@@ -1,9 +1,8 @@
 <script setup>
-import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
+import SearchAutocomplete from '../../components/search/index.vue'
 import { formatDate } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import Pagination from '../../components/pagination/index.vue'
-import AppShell from '../../components/shell/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
@@ -194,7 +193,6 @@ watch(historySize, () => { if (historyPage.value === 1) loadHistory(); else hist
 </script>
 
 <template>
-<AppShell>
     <header class="page-header">
         <div class="section-page-title"><div><span class="page-kicker">ĐỐI TÁC</span><h1>Nhà cung cấp giống</h1></div></div>
       <div class="page-actions list-actions"><v-btn v-if="canManage && farmId" color="primary" prepend-icon="mdi-plus" @click="openCreate">Thêm nhà cung cấp</v-btn></div>
@@ -285,7 +283,6 @@ watch(historySize, () => { if (historyPage.value === 1) loadHistory(); else hist
       </v-card>
     </v-dialog>
 
-  </AppShell>
 </template>
 
 <style scoped>

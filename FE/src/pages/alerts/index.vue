@@ -3,7 +3,6 @@ import { formatDateTime } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import AppShell from '../../components/shell/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import DateRange from '../care/components/DateRange.vue'
 import { useAuth } from '../../composables/auth.js'
@@ -231,7 +230,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell>
     <section class="alerts-page">
       <v-alert v-if="!canView" type="info" variant="tonal">{{ context.farmId ? 'Bạn không có quyền xem cảnh báo của trang trại này.' : 'Chọn trang trại để xem cảnh báo.' }}</v-alert>
       <template v-else-if="isDetailPage">
@@ -310,7 +308,6 @@ onBeforeUnmount(() => {
         <p class="list-note"><v-icon icon="mdi-information-outline" size="16" />Đọc cảnh báo không đồng nghĩa đã xử lý. Chỉ người được giao và đã nhận việc mới được cập nhật kết quả.</p>
       </template>
     </section>
-  </AppShell>
 </template>
 
 <style scoped>

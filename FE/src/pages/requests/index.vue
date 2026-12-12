@@ -1,10 +1,9 @@
 <script setup>
 import { formatDateTime } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
-import InventoryTabs from '../../components/inventory-tabs/index.vue'
+import SectionTabs from '../../components/section-tabs/index.vue'
 import Pagination from '../../components/pagination/index.vue'
 import LoadingIndicator from '../../components/loading/index.vue'
-import AppShell from '../../components/shell/index.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
@@ -141,12 +140,11 @@ onMounted(load)
 </script>
 
 <template>
-<AppShell>
     <section class="requests-page">
       <header class="page-heading">
         <div class="section-page-title"><div><span class="page-kicker">KHO VẬT TƯ</span><h1>{{ canApprove ? 'Danh sách yêu cầu vật tư' : 'Yêu cầu cấp vật tư' }}</h1></div></div>
       </header>
-      <InventoryTabs />
+      <SectionTabs section="inventory" />
       <LoadingIndicator v-if="loading" />
       <div v-else-if="!farmId" class="state-message">Chọn trang trại để xem yêu cầu.</div>
       <template v-else>
@@ -208,7 +206,6 @@ onMounted(load)
         </v-card>
       </v-dialog>
     </section>
-  </AppShell>
 </template>
 
 <style scoped>

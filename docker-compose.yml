@@ -1,4 +1,19 @@
 services:
+  chat-service:
+    image: node:22-alpine
+    working_dir: /app
+    user: node
+    command: ["node", "--experimental-default-type=module", "--watch", "server.js"]
+    volumes:
+      - ./CHAT_SERVICE:/app:ro
+    env_file:
+      - path: ./CHAT_SERVICE/.env
+        required: false
+    environment:
+      PORT: 8002
+      CHAT_BACKEND_URL: http://backend:8000
+    restart: unless-stopped
+
   ai-service:
     build:
       context: ./AI_SERVICE
@@ -39,6 +54,7 @@ services:
       PORT: 8000
       FRONTEND_URL: http://localhost:5173
       AI_SERVICE_URL: http://ai-service:8001
+      CHAT_SERVICE_URL: http://chat-service:8002
     ports:
       - "8000:8000"
     healthcheck:

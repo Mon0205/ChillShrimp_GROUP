@@ -338,3 +338,48 @@ docker compose exec backend npx prisma migrate resolve --rolled-back <timestamp>
 Neon Auth session được giữ bằng cookie `HttpOnly`; frontend gửi request API với `credentials: include`. Không lưu JWT trong `localStorage`.
 
 Quyền `FARM_MANAGER` (Quản lý trại) quản lý toàn bộ khu vực, ao/bể, nghiệp vụ và người dùng thuộc đúng trại được phân công. Không có quyền toàn hệ thống, tạo trại mới hay cấp quyền `OWNER`; không cần `area_id`. Tài khoản này vẫn chịu kiểm tra trạng thái membership/trại và giới hạn một trại tại database.
+
+## Trợ lý chat
+
+Sao chép `CHAT_SERVICE/.env.example` sang `CHAT_SERVICE/.env`, điền
+`API_KEY` và `MODEL` của nhà cung cấp hỗ trợ API Chat
+Completions và function calling. Có thể cấu hình `BASE_URL` nếu
+dùng nhà cung cấp khác. Sau đó chạy `docker compose up -d --build`.
+
+Nút **Trợ lý AI** xuất hiện khi đã chọn trại. Chat hỗ trợ xem việc hôm nay, chỉ số nước, lô giống, tồn kho, yêu cầu vật tư và lịch sử cấp vật tư theo quyền. Câu yêu cầu ghi nhật ký tạo dữ liệu điền sẵn cho
+form cho ăn, đo nước hoặc thay nước. Người dùng kiểm tra và bấm **Lưu**
+trên form hiện có.
+
+Chat service chạy trong mạng Compose và chỉ gọi các tool tra cứu thông
+qua BE. BE giữ cookie phiên và kiểm tra quyền trên các API hiện có. Nhà
+cung cấp LLM nhận nội dung chat và kết quả tra cứu cần cho câu trả lời.
+
+BE lưu lịch sử và số token từng lượt theo tài khoản và trại trong bảng
+`chat_turns` của PostgreSQL. Migration Prisma nằm trong `BE/prisma/migrations`
+và được áp dụng bởi quy trình migration của BE khi chạy Docker Compose.
+Compose ở thư mục gốc chạy chat service cùng hệ thống bằng image Node. Khi schema Prisma thay đổi, build lại backend để sinh Prisma Client.
+
+BE gửi tối đa sáu lượt trước cho chat service. Chat service khai báo tên,
+mô tả và tham số tool trong `CHAT_SERVICE/tools/`. Mỗi lần gọi model
+gửi danh sách tool và cộng số token đầu vào, đầu ra do nhà cung cấp báo
+vào số liệu của lượt hỏi. BE nhận và lưu kết quả cùng số liệu token.
+
+Để bật tìm kiếm web, thêm `TAVILY_API_KEY` vào `CHAT_SERVICE/.env` và tạo
+lại container bằng `docker compose up -d --force-recreate --no-deps chat-service`.
+Gemini tiếp tục xử lý hội thoại qua `API_KEY` và `MODEL`. Tool `web_search`
+dùng Tavily Basic Search và hiển thị các liên kết nguồn trong chat.
+Kết quả web chỉ hiển thị trong phiên chat hiện tại, còn BE lưu câu hỏi
+và số token.
+
+### Dọn lịch sử chat
+
+BE kiểm tra partition lúc khởi động và mỗi ngày lúc 02:00 giờ Việt Nam.
+Bảng `chat_turns` được phân theo ngày. Một partition chỉ đủ điều kiện
+xóa khi toàn bộ lượt chat trong partition đã qua 90 ngày.
+
+Chế độ mặc định `CHAT_RETENTION_MODE=preview` tạo trước partition và
+ghi danh sách partition hết hạn vào log BE khi có dữ liệu cần dọn.
+Đặt `CHAT_RETENTION_MODE=delete` trong `BE/.env` và tạo lại container
+backend để bật xóa tự động. Xóa partition thu hồi dung lượng của bảng
+đang hoạt động. Neon có thể còn giữ dữ liệu trong cửa sổ khôi phục
+theo cấu hình của project.

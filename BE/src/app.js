@@ -19,6 +19,7 @@ import { treatmentLogRouter } from './routes/care/treatment-log/index.js'
 import { inventoryTransactionRouter } from './routes/inventory/inventory-transaction/index.js'
 import { costReportRouter } from './routes/inventory/cost-report/index.js'
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js'
+import { chatRouter, chatToolRouter } from './routes/chat/index.js'
 import { rejectUnsafeInput } from './middlewares/input-guard.middleware.js'
 
 export const app = express()
@@ -45,6 +46,8 @@ app.use('/api/farms/:farmId/inventory-transactions', inventoryTransactionRouter)
 app.use('/api/farms/:farmId/inventory-reports', costReportRouter)
 app.use('/api/farms/:farmId/reports', feedingReportRouter)
 app.use('/api/farms/:farmId/dashboard', dashboardRouter)
+app.use('/api/farms/:farmId/chat', chatRouter)
+app.use('/api/internal/chat-tools', chatToolRouter)
 app.use('/api/farms', farmRouter)
 app.use(notFoundHandler)
 app.use(errorHandler)

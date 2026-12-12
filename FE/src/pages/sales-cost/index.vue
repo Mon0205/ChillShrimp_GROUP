@@ -1,5 +1,4 @@
 <script setup>
-import AppShell from '../../components/shell/index.vue'
 import SectionTabs from '../../components/section-tabs/index.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -151,7 +150,6 @@ onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
-<AppShell>
   <section class="cost-page">
     <SectionTabs section="business" />
 
@@ -314,7 +312,6 @@ onBeforeUnmount(() => controller?.abort())
       </template>
     </template>
   </section>
-</AppShell>
 </template>
 
 <style scoped>
