@@ -1,3 +1,5 @@
+import { inventoryToolRequest } from './inventory.js'
+
 ﻿const draftFields = {
   feeding: ['feedingTime', 'feedName', 'amount', 'unit', 'notes'],
   'water-parameters': ['recordedAt', 'ph', 'temperature', 'salinity', 'dissolvedOxygen', 'alkalinity', 'nh3', 'tan', 'no2', 'nitrate', 'h2s', 'turbidity', 'waterLevelM', 'measurementMethod', 'measurementDevice', 'notes'],
@@ -28,7 +30,7 @@ export function toolRequest(name, args, farmId) {
       if (!from && !to) query.set('limit', '1')
       else if (Number.isInteger(page) && page > 0 && page <= 1000) query.set('page', String(page))
       return base + '/water-parameter-logs?' + query
-    default: return null
+    default: return inventoryToolRequest(name, args, base)
   }
 }
 

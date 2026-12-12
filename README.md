@@ -346,8 +346,7 @@ Sao chép `CHAT_SERVICE/.env.example` sang `CHAT_SERVICE/.env`, điền
 Completions và function calling. Có thể cấu hình `BASE_URL` nếu
 dùng nhà cung cấp khác. Sau đó chạy `docker compose up -d --build`.
 
-Nút **Trợ lý AI** xuất hiện khi đã chọn trại. Chat hỗ trợ xem việc hôm nay,
-chỉ số nước và lô giống. Câu yêu cầu ghi nhật ký tạo dữ liệu điền sẵn cho
+Nút **Trợ lý AI** xuất hiện khi đã chọn trại. Chat hỗ trợ xem việc hôm nay, chỉ số nước, lô giống, tồn kho, yêu cầu vật tư và lịch sử cấp vật tư theo quyền. Câu yêu cầu ghi nhật ký tạo dữ liệu điền sẵn cho
 form cho ăn, đo nước hoặc thay nước. Người dùng kiểm tra và bấm **Lưu**
 trên form hiện có.
 

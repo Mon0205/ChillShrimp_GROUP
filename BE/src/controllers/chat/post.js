@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createHttpError, sendData } from '../../utils/http.js'
 import { recentTurns, saveChatTurn } from '../../services/chat/history.service.js'
+import { inventoryToolData } from '../../services/chat/inventory.js'
 import { careDraft, toolRequest } from '../../services/chat/tools.js'
 
 const requests = new Map()
@@ -60,7 +61,7 @@ export async function handleChatTool(req, res) {
     detectedCount, manualCount, status, createdAt,
   })))
   if (tool === 'today') return sendData(res, { role: data.role, cards: data.cards, scope: data.scope, careScope: data.stats?.scope, tankRows: data.stats?.tankRows })
-  return sendData(res, data)
+  return sendData(res, inventoryToolData(tool, data))
 }
 
 export async function handleChat(req, res) {
