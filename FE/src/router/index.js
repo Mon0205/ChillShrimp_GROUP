@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { canViewPondTanks } from '../utils/farm-permissions.js'
 import { loadUser, useAuth } from '../composables/auth.js'
 import { loadFarmContext, useFarmContext, confirmFarmSelection } from '../composables/farm-context.js'
 import SelectFarmPage from '../pages/select-farm/index.vue'
@@ -76,7 +77,8 @@ router.beforeEach(async (to) => {
       if (to.path === '/select-farm' && context.farms.length < 2) return '/dashboard'
       // Warehouse staff have no dashboard: their work is all in Inventory.
       const role = context.farms.find((farm) => farm.id === context.farmId)?.role
-      if (to.path === '/dashboard' && role === 'WAREHOUSE_STAFF') return '/inventory-supplies'
+      if (to.path === '/ponds-tanks' && !canViewPondTanks(role)) return role === 'WAREHOUSE_STAFF' ? '/inventory-supplies' : '/dashboard'
+      if (['/dashboard', '/farms'].includes(to.path) && role === 'WAREHOUSE_STAFF') return '/inventory-supplies'
     } catch {
       if (to.path !== '/select-farm') return { path: '/select-farm', query: { redirect: to.fullPath } }
     }

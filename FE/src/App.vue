@@ -1,6 +1,7 @@
 <script setup>
 import { computed, provide, ref, shallowRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { canViewPondTanks } from './utils/farm-permissions.js'
 import { useDisplay } from 'vuetify'
 import TopBar from './components/layout/TopBar.vue'
 import Sidebar from './components/layout/Sidebar.vue'
@@ -10,6 +11,7 @@ import AlertBell from './components/alerts/index.vue'
 import { showToast, useToast } from './composables/toast.js'
 const toast = useToast()
 const route = useRoute()
+const router = useRouter()
 const showWorkspace = computed(() => route.meta.auth && !route.meta.standalone)
 const alertBellTarget = shallowRef(null)
 provide('alertBellTarget', alertBellTarget)
@@ -21,6 +23,13 @@ const drawer = ref(!mobile.value)
 const main = ref(null)
 const role = computed(() => farmContext.farms.find(farm => farm.id === farmContext.farmId)?.role)
 
+watch(role, value => {
+  const restrictedFarmPage = route.path === '/farms' && value === 'WAREHOUSE_STAFF'
+  const restrictedPondPage = route.path === '/ponds-tanks' && !canViewPondTanks(value)
+  if (farmContext.ready && (restrictedFarmPage || restrictedPondPage)) {
+    void router.replace(value === 'WAREHOUSE_STAFF' ? '/inventory-supplies' : '/dashboard')
+  }
+})
 watch(mobile, value => { drawer.value = !value })
 watch(() => route.path, () => {
   main.value?.$el.querySelector('.v-main__scroller')?.scrollTo(0, 0)

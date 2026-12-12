@@ -364,3 +364,10 @@ BE gửi tối đa sáu lượt trước cho chat service. Chat service khai bá
 mô tả và tham số tool trong `CHAT_SERVICE/tools/`. Mỗi lần gọi model
 gửi danh sách tool và cộng số token đầu vào, đầu ra do nhà cung cấp báo
 vào số liệu của lượt hỏi. BE nhận và lưu kết quả cùng số liệu token.
+
+Để bật tìm kiếm web, thêm `TAVILY_API_KEY` vào `CHAT_SERVICE/.env` và tạo
+lại container bằng `docker compose up -d --force-recreate --no-deps chat-service`.
+Gemini tiếp tục xử lý hội thoại qua `API_KEY` và `MODEL`. Tool `web_search`
+dùng Tavily Basic Search và hiển thị các liên kết nguồn trong chat.
+Kết quả web chỉ hiển thị trong phiên chat hiện tại, còn BE lưu câu hỏi
+và số token.

@@ -96,7 +96,7 @@ async function send(question = input.value) {
       body: JSON.stringify({ message: content }),
     })
     if (request !== controller || controller.signal.aborted) return
-    messages.value.push({ role: 'assistant', content: data.answer, turnId: data.id })
+    messages.value.push({ role: 'assistant', content: data.answer, turnId: data.id, webSearch: data.webSearch })
     if (data.draft && data.id && auth.user?.id) {
       chatPrefill.value = { ...data.draft, userId: auth.user.id, farmId: props.farmId, turnId: data.id }
       await reviewDraft(data.id)
@@ -153,6 +153,11 @@ async function reviewDraft(turnId) {
               </template>
             </template>
             <template v-else>{{ message.content }}</template>
+            <ol v-if="message.webSearch?.sources.length" class="chat-sources">
+              <li v-for="source in message.webSearch.sources" :key="source.url" :value="source.index">
+                <a :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }}</a>
+              </li>
+            </ol>
             <div v-if="message.turnId && message.turnId === activeDraft?.turnId" class="mt-2">
               <v-btn size="small" variant="tonal" color="primary" @click="reviewDraft(message.turnId)">Mở form kiểm tra</v-btn>
             </div>
@@ -267,6 +272,8 @@ async function reviewDraft(turnId) {
   color: #fff;
   background: #087263;
 }
+.chat-sources { margin: 8px 0 0; padding-inline-start: 20px; }
+.chat-sources a { color: var(--chat-accent); }
 .chat-status { display: flex; align-items: center; gap: 8px; margin-top: 11px; color: #426962; font-size: 12px; }
 .chat-typing { display: inline-flex; gap: 3px; padding: 6px 8px; border-radius: 12px; background: #e0f0e8; }
 .chat-typing i { width: 4px; height: 4px; border-radius: 50%; background: #417c70; }

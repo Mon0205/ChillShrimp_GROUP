@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { canViewPondTanks } from '../../utils/farm-permissions.js'
 import { useFarmContext } from '../../composables/farm-context.js'
 
 const props = defineProps({
@@ -13,7 +14,7 @@ const model = defineModel({ type: String })
 const route = useRoute()
 const context = useFarmContext()
 const role = computed(() => context.farms.find(farm => farm.id === context.farmId)?.role)
-const canViewPonds = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
+const canViewPonds = computed(() => canViewPondTanks(role.value))
 const canViewBusiness = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER'].includes(role.value))
 const canViewRevenue = computed(() => ['OWNER', 'FARM_MANAGER'].includes(role.value))
 
