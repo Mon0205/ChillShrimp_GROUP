@@ -371,3 +371,16 @@ Gemini tiếp tục xử lý hội thoại qua `API_KEY` và `MODEL`. Tool `web_
 dùng Tavily Basic Search và hiển thị các liên kết nguồn trong chat.
 Kết quả web chỉ hiển thị trong phiên chat hiện tại, còn BE lưu câu hỏi
 và số token.
+
+### Dọn lịch sử chat
+
+BE kiểm tra partition lúc khởi động và mỗi ngày lúc 02:00 giờ Việt Nam.
+Bảng `chat_turns` được phân theo ngày. Một partition chỉ đủ điều kiện
+xóa khi toàn bộ lượt chat trong partition đã qua 90 ngày.
+
+Chế độ mặc định `CHAT_RETENTION_MODE=preview` tạo trước partition và
+ghi danh sách partition hết hạn vào log BE khi có dữ liệu cần dọn.
+Đặt `CHAT_RETENTION_MODE=delete` trong `BE/.env` và tạo lại container
+backend để bật xóa tự động. Xóa partition thu hồi dung lượng của bảng
+đang hoạt động. Neon có thể còn giữ dữ liệu trong cửa sổ khôi phục
+theo cấu hình của project.
