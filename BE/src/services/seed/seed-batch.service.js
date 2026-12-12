@@ -159,48 +159,95 @@ export async function getSeedBatch(context) {
   return await findBatch(context, context.batchId)
 }
 
-export async function createSeedBatch(context) {
-  const data = normalizeInput(context.input, {
+function normalizeSeedBatchReceipt(input) {
+  const data = normalizeInput(input, {
     partial: false,
     allowedFields: [...EDITABLE_FIELDS.filter(field => field !== 'currentEstimatedQuantity'), 'initialQuantity', 'tankId'],
     allowTankId: true,
   })
-  const tankId = validateUuid(context.input.tankId, 'Mã ao/bể')
-  const initialQuantity = integer(context.input.initialQuantity, 'Số lượng tiếp nhận', { min: 1, required: true })
+  const tankId = validateUuid(input.tankId, 'Mã ao/bể')
+  const initialQuantity = integer(input.initialQuantity, 'Số lượng tiếp nhận', { min: 1, required: true })
   validateDateOrder(data)
-  const tankScope = scopedTankWhere(context)
+  return { data, tankId, initialQuantity }
+}
+
+async function receiveSeedBatch(tx, { farmId, tankScope }, { data, tankId, initialQuantity }) {
   const supplierId = data.supplierId
+  await tx.$queryRaw`SELECT id FROM ponds_tanks WHERE id = ${tankId}::uuid FOR UPDATE`
+  const tank = await tx.pondTank.findFirst({
+    where: { id: tankId, ...tankScope, deletedAt: null },
+    include: { area: { select: { status: true } } },
+  })
+  if (!tank) throw createHttpError(404, 'Không tìm thấy ao/bể trong phạm vi được cấp quyền hoặc ao/bể đã lưu trữ.')
+  if (tank.status !== 'empty') throw createHttpError(409, 'Ao/bể phải ở trạng thái trống để tiếp nhận lô giống.')
+  if (tank.areaId && tank.area?.status !== 'active') throw createHttpError(409, 'Khu vực của ao/bể đã ngừng hoạt động.')
 
-  try {
-    const batch = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM ponds_tanks WHERE id = ${tankId}::uuid FOR UPDATE`
-      const tank = await tx.pondTank.findFirst({
-        where: { id: tankId, ...tankScope, deletedAt: null },
-        include: { area: { select: { status: true } } },
-      })
-      if (!tank) throw createHttpError(404, 'Không tìm thấy ao/bể trong phạm vi được cấp quyền hoặc ao/bể đã lưu trữ.')
-      if (tank.status !== 'empty') throw createHttpError(409, 'Ao/bể phải ở trạng thái trống để tiếp nhận lô giống.')
-      if (tank.areaId && tank.area?.status !== 'active') throw createHttpError(409, 'Khu vực của ao/bể đã ngừng hoạt động.')
-
-      if (supplierId) {
-        const supplier = await tx.seedSupplier.findFirst({ where: { id: supplierId, farmId: context.farmId }, select: { id: true } })
-        if (!supplier) throw createHttpError(400, 'Nhà cung cấp không tồn tại trong trang trại này.')
-      }
-
-      const created = await tx.seedBatch.create({
-        data: { ...data, tankId, initialQuantity, currentEstimatedQuantity: initialQuantity, status: 'active' },
-        include: { tank: { include: { area: { select: { id: true, code: true, name: true } } } }, supplier: true },
-      })
-      await tx.pondTank.update({ where: { id: tankId }, data: { status: 'active' } })
-      return created
-    })
-    return batch
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      throw createHttpError(409, 'Mã lô đã tồn tại hoặc ao/bể đã có lô đang hoạt động.')
-    }
-    throw error
+  if (supplierId) {
+    const supplier = await tx.seedSupplier.findFirst({ where: { id: supplierId, farmId }, select: { id: true } })
+    if (!supplier) throw createHttpError(400, 'Nhà cung cấp không tồn tại trong trang trại này.')
   }
+
+  const created = await tx.seedBatch.create({
+    data: { ...data, tankId, initialQuantity, currentEstimatedQuantity: initialQuantity, status: 'active' },
+    include: { tank: { include: { area: { select: { id: true, code: true, name: true } } } }, supplier: true },
+  })
+  await tx.pondTank.update({ where: { id: tankId }, data: { status: 'active' } })
+  return created
+}
+
+function receiptError(error) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    return createHttpError(409, 'Mã lô đã tồn tại hoặc ao/bể đã có lô đang hoạt động.')
+  }
+  return error
+}
+
+export async function createSeedBatch(context) {
+  const receipt = normalizeSeedBatchReceipt(context.input)
+  const scope = { farmId: context.farmId, tankScope: scopedTankWhere(context) }
+  try {
+    return await prisma.$transaction(tx => receiveSeedBatch(tx, scope, receipt))
+  } catch (error) {
+    throw receiptError(error)
+  }
+}
+
+export async function createSeedBatches(context) {
+  const { rows } = context.input ?? {}
+  if (!Array.isArray(rows) || !rows.length || rows.length > 20) {
+    throw createHttpError(400, 'Mỗi lượt tiếp nhận phải có từ 1 đến 20 lô giống.')
+  }
+  const scope = { farmId: context.farmId, tankScope: scopedTankWhere(context) }
+  const tanks = new Set()
+  const codes = new Set()
+  const entries = rows.map((row, index) => {
+    try {
+      const receipt = normalizeSeedBatchReceipt(row)
+      const tankKey = receipt.tankId.toLowerCase()
+      if (tanks.has(tankKey)) throw createHttpError(400, 'Ao/bể đã được chọn ở dòng khác.')
+      if (codes.has(receipt.data.batchCode)) throw createHttpError(400, 'Mã lô đã được dùng ở dòng khác.')
+      tanks.add(tankKey)
+      codes.add(receipt.data.batchCode)
+      return { receipt, index }
+    } catch (error) {
+      throw createHttpError(400, 'Dòng ' + (index + 1) + ': ' + error.message)
+    }
+  })
+
+  // Lock tanks in a consistent order across concurrent receipts.
+  entries.sort((a, b) => a.receipt.tankId.toLowerCase().localeCompare(b.receipt.tankId.toLowerCase()))
+  return prisma.$transaction(async (tx) => {
+    for (const { receipt, index } of entries) {
+      try {
+        await receiveSeedBatch(tx, scope, receipt)
+      } catch (error) {
+        const failure = receiptError(error)
+        if (!failure.status) throw failure
+        throw createHttpError(failure.status, 'Dòng ' + (index + 1) + ': ' + failure.message)
+      }
+    }
+    return { receivedCount: entries.length }
+  }, { timeout: 30000 })
 }
 
 export async function updateSeedBatch(context) {

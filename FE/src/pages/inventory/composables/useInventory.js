@@ -26,11 +26,7 @@ export function useInventory() {
   const editingSupply = ref(null)
   const deletingSupply = ref(null)
   const form = ref(emptyForm())
-  const importDialog = ref(false)
-  const importFormRef = ref(null)
-  const importing = ref(false)
   const importTarget = ref(null)
-  const importForm = ref(emptyImportForm())
   const importHistoryDialog = ref(false)
   const importHistoryLoading = ref(false)
   const importHistoryPaging = ref({ page: 1, size: 10, total: 0 })
@@ -71,19 +67,11 @@ export function useInventory() {
   const thresholdRules = [requiredRule('Ngưỡng cảnh báo'), nonNegativeRule('Ngưỡng cảnh báo', 999_999_999.999, 3)]
   const descriptionRules = [(v) => String(v ?? '').length <= 4000 || 'Mô tả tối đa 4.000 ký tự.']
 
-  const importQuantityRule = (value) => Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 999_999_999.999 && Math.abs(Number(value) * 1000 - Math.round(Number(value) * 1000)) < 1e-7 || 'Số lượng phải lớn hơn 0 và có tối đa 3 chữ số thập phân.'
-  const importPriceRule = (value) => Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 9_999_999_999.99 && Math.abs(Number(value) * 100 - Math.round(Number(value) * 100)) < 1e-7 || 'Đơn giá phải không âm và có tối đa 2 chữ số thập phân.'
-  const importDateRule = (value) => Boolean(value) && !Number.isNaN(new Date(value).getTime()) || 'Thời gian nhập không hợp lệ.'
   const adjustmentQuantityRule = (value) => Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 999_999_999.999 && Math.abs(Number(value) * 1000 - Math.round(Number(value) * 1000)) < 1e-7 || 'Số lượng phải lớn hơn 0, tối đa 3 chữ số thập phân.'
   const adjustmentDateRule = (value) => Boolean(value) && !Number.isNaN(new Date(value).getTime()) || 'Thời điểm điều chỉnh không hợp lệ.'
 
   function emptyForm() {
     return { name: '', category: '', unit: 'kg', unitPrice: '0', minThreshold: '0', description: '' }
-  }
-
-  function emptyImportForm() {
-    const localNow = toDateTimeInput()
-    return { quantity: '', unitPrice: '', transactionDate: localNow, notes: '' }
   }
 
   function emptyAdjustmentForm() {
@@ -184,35 +172,6 @@ export function useInventory() {
     finally { deleting.value = false }
   }
 
-function openImport(supply) {
-  importTarget.value = supply
-  importForm.value = { ...emptyImportForm(), unitPrice: supply.unitPrice }
-  importDialog.value = true
-}
-
-async function submitImport() {
-  const validation = await importFormRef.value?.validate()
-  if (!validation?.valid) return showToast('Vui lòng kiểm tra lại thông tin nhập kho.', 'error')
-  if (importForm.value.notes.length > 4000) return showToast('Ghi chú không được vượt quá 4.000 ký tự.', 'error')
-  importing.value = true
-  try {
-    await api(farmUrl('/inventory-transactions/imports'), {
-      method: 'POST',
-      body: JSON.stringify({
-        supplyId: importTarget.value.id,
-        quantity: Number(importForm.value.quantity),
-        unitPrice: Number(importForm.value.unitPrice),
-        transactionDate: fromDateTimeInput(importForm.value.transactionDate).toISOString(),
-        notes: importForm.value.notes.trim() || null,
-      }),
-    })
-    importDialog.value = false
-    showToast('Nhập kho thành công, tồn kho đã được cập nhật.', 'success')
-    await loadSupplies()
-  } catch (err) { showToast(err.message, 'error') }
-  finally { importing.value = false }
-}
-
 async function openImportHistory(supply, requestedPage = 1, requestedSize = 10) {
     importHistoryPaging.value = { ...importHistoryPaging.value, page: requestedPage, size: requestedSize }
   importTarget.value = supply
@@ -278,5 +237,5 @@ async function openImportHistory(supply, requestedPage = 1, requestedSize = 10) 
   watch([...filters, page], loadSupplies)
   onMounted(loadPage)
 
-  return { supplies, loading, listLoading, saving, deleting, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, dialog, formRef, editingSupply, deletingSupply, form, importDialog, importFormRef, importing, importTarget, importForm, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, farmId, canManage, pageCount, categoryOptions, categoryNames, requiredRule, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, importQuantityRule, importPriceRule, importDateRule, adjustmentQuantityRule, adjustmentDateRule, formatNumber, loadSupplies, openCreate, openEdit, openImport, submitImport, openImportHistory, openAdjustment, submitAdjustment, openAdjustmentHistory, formatDateTime, saveSupply, deleteSupply, ref }
+  return { supplies, loading, listLoading, saving, deleting, error, query, categoryFilter, lowStockOnly, page, pageSize, pagination, dialog, formRef, editingSupply, deletingSupply, form, importTarget, importHistoryDialog, importHistoryLoading, importHistoryPaging, importHistory, adjustmentDialog, adjustmentFormRef, adjusting, adjustmentTarget, adjustmentForm, adjustmentHistoryDialog, adjustmentHistoryLoading, adjustmentHistoryPaging, adjustmentHistory, farmId, canManage, pageCount, categoryOptions, categoryNames, requiredRule, nameRules, unitRules, categoryRules, priceRules, thresholdRules, descriptionRules, adjustmentQuantityRule, adjustmentDateRule, formatNumber, loadSupplies, openCreate, openEdit, openImportHistory, openAdjustment, submitAdjustment, openAdjustmentHistory, formatDateTime, saveSupply, deleteSupply }
 }
