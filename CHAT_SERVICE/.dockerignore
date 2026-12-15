@@ -1,0 +1,5 @@
+*
+!server.js
+!system-prompt.js
+!tools/
+!tools/*.js
