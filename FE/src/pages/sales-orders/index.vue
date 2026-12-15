@@ -1,6 +1,6 @@
 <script setup>
 import SearchAutocomplete from '../../components/search/index.vue'
-import { useDebouncedSearch } from '../../composables/debounced-search.js'
+import OrderCustomer from './OrderCustomer.vue'
 import SalesLookup from './SalesLookup.vue'
 import { formatDate, formatDateTime } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
@@ -29,11 +29,8 @@ const rows = ref([]), total = ref(0)
 const loading = ref(false), saving = ref(false), error = ref(''), actionError = ref('')
 const detail = ref(null), detailLoading = ref(false), detailOpen = ref(false), editor = ref(false), customerEditor = ref(false)
 const form = ref({}), customerForm = ref({}), deliveryRows = ref({}), payment = ref({ amount: '', method: 'cash' }), deliveryNotes = ref(''), paymentNotes = ref(''), reason = ref(''), refundConfirmed = ref(false)
-const customerOptions = ref([]), customerSearch = ref(''), customerError = ref('')
-const customerPage = ref(1), customerTotal = ref(0), customerOptionsLoading = ref(false)
-const selectedCustomerOptions = computed(() => [...customerOptions.value, ...knownCustomers.value.filter(c => c.id === form.value.customerId && !customerOptions.value.some(i => i.id === c.id))])
 const knownBatches = ref([])
-const knownCustomers = ref([])
+const selectedCustomer = ref(null)
 let draftLineId = 0
 
 function newDraftLine(batchId = '', quantity = '', unitPrice = '') {
@@ -78,7 +75,6 @@ const progressText = order => isClosedShort(order)
   ? `Đặt ${quantity(orderedQuantity(order))} · đã giao ${quantity(deliveredQuantity(order))} con`
   : `${quantity(deliveredQuantity(order))} / ${quantity(orderedQuantity(order))} con`
 const deliveryName = order => isClosedShort(order) ? 'Giao thiếu' : deliveredQuantity(order) === 0 ? 'Chưa giao' : deliveredQuantity(order) < orderedQuantity(order) ? 'Giao một phần' : 'Đã giao đủ'
-const selectedCustomer = computed(() => selectedCustomerOptions.value.find(customer => customer.id === form.value.customerId))
 const selectedBatch = id => knownBatches.value.find(batch => batch.id === id)
 const batchName = id => selectedBatch(id)?.batchCode || id
 const batchTitle = batch => [
@@ -117,26 +113,14 @@ const canCancel = computed(() => detail.value && (detail.value.status === 'draft
 let listController, detailController, actionController
 let attempts = {}
 let quickAttempt = null
-// Step 1 of the order form. One name box serves both cases: picking a suggestion chooses an existing
-// customer (phone and address are filled in from it), while typed text is the name of a new one.
-const emptyNewCustomer = () => ({ name: '', phone: '', address: '', error: '' })
+const addingCustomer = ref(false)
+const emptyNewCustomer = () => ({ name: '', phone: '', address: '' })
 const newCustomer = ref(emptyNewCustomer())
-const { setDraft: setCustomerSearch } = useDebouncedSearch(customerSearch, value => { customerSearch.value = value })
-function searchCustomers(text) {
- // Once a customer is chosen the box shows their name; keep listing everyone instead of searching for it.
- setCustomerSearch(text === selectedCustomer.value?.name ? '' : text)
-}
-function pickCustomer(value) {
- if (value && typeof value === 'object') {
-  knownCustomers.value = [...new Map([...knownCustomers.value, value].map(customer => [customer.id, customer])).values()]
-  form.value.customerId = value.id
-  newCustomer.value = emptyNewCustomer()
-  return
- }
- const name = value || ''
- if (name && name === selectedCustomer.value?.name) return
- form.value.customerId = ''
- newCustomer.value = { ...newCustomer.value, name, error: '' }
+
+function pickCustomer(customer) {
+ selectedCustomer.value = customer
+ form.value.customerId = customer?.id ?? ''
+ actionError.value = ''
 }
 const quickMethod = ref('cash'), quickConfirm = ref(false)
 const canQuickSale = computed(() => wholeFarm.value && !form.value.id)
@@ -175,7 +159,7 @@ async function openDetail(id) {
 }
 function openCreate() {
  newCustomer.value = emptyNewCustomer()
- customerSearch.value = ''; customerPage.value = 1
+ addingCustomer.value = false; selectedCustomer.value = null
  editorStep.value = 1; actionError.value = ''
  form.value = { customerId: '', expectedDeliveryDate: '', notes: '', items: [newDraftLine()] }; editor.value = true
 }
@@ -183,9 +167,9 @@ function editDraft() {
  if (!canView.value || detail.value?.status !== 'draft') return
  const order = detail.value
  detailOpen.value = false
- knownCustomers.value = order.customer ? [order.customer] : []
  knownBatches.value = order.items.map(i => ({ ...i.batch, id: i.batchId }))
  openCreate()
+ selectedCustomer.value = order.customer ?? null
  form.value = { id: order.id, customerId: order.customerId, expectedDeliveryDate: order.expectedDeliveryDate?.slice(0, 10) || '', notes: order.notes || '', items: order.items.map(i => newDraftLine(i.batchId, String(i.quantity), i.unitPrice)) }
 }
 async function mutate(path, body, method = 'POST') {
@@ -197,7 +181,6 @@ async function mutate(path, body, method = 'POST') {
 }
 function validateDraft(step = 2) {
  const f = form.value
- if (!f.customerId && newCustomer.value.name.trim()) return 'Bấm "Thêm khách hàng" để lưu khách mới trước khi tiếp tục.'
  if (!f.customerId) return 'Chọn khách hàng trước khi tiếp tục.'
  if (f.notes?.length > 4000) return 'Ghi chú tối đa 4.000 ký tự.'
  if (step < 2) return ''
@@ -207,7 +190,8 @@ function validateDraft(step = 2) {
  if (new Set(f.items.map(i => i.batchId)).size !== f.items.length) return 'Không chọn trùng lô giống.'
  return ''
 }
-function advanceEditor() {
+async function advanceEditor() {
+ if (editorStep.value === 1 && addingCustomer.value && !(await saveNewCustomer())) return
  actionError.value = validateDraft(editorStep.value)
  if (!actionError.value && editorStep.value < 3) editorStep.value++
 }
@@ -249,13 +233,14 @@ async function saveCustomer() {
 // A new customer typed into the order form is saved to the address book, then the order carries on with them.
 async function saveNewCustomer() {
  const added = newCustomer.value
- if (selectedCustomer.value) return
- if (!added.name.trim()) { added.error = 'Nhập họ tên khách hàng.'; return }
+ if (!added.name.trim()) { actionError.value = 'Nhập tên khách hàng trước khi tiếp tục.'; return false }
  const result = await mutate('customers', { name: added.name.trim(), phone: added.phone.trim() || null, address: added.address.trim() || null })
- if (!result) { added.error = actionError.value; actionError.value = ''; return }
- knownCustomers.value = [...knownCustomers.value, result]; setCustomerSearch(''); customerSearch.value = ''; form.value.customerId = result.id
+ if (!result) return false
+ pickCustomer(result)
+ addingCustomer.value = false
  newCustomer.value = emptyNewCustomer()
  showToast('Đã thêm khách hàng.')
+ return true
 }
 async function changeStatus(action) {
  if (action === 'confirm' && (!wholeFarm.value || detail.value?.status !== 'draft')) return
@@ -295,8 +280,8 @@ async function transact(kind) {
 function clearScope() {
  listController?.abort(); detailController?.abort(); actionController?.abort()
  rows.value = []; total.value = 0; detail.value = null; detailOpen.value = false; editor.value = false; customerEditor.value = false
- customerOptions.value = []; knownBatches.value = []; knownCustomers.value = []; form.value = {}; customerForm.value = {}; deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; attempts = {}
- editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; customerOptionsLoading.value = false; error.value = ''; actionError.value = ''; customerError.value = ''
+ knownBatches.value = []; selectedCustomer.value = null; form.value = {}; customerForm.value = {}; deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; attempts = {}
+ editorStep.value = 1; detailTab.value = 'items'; saving.value = false; loading.value = false; detailLoading.value = false; error.value = ''; actionError.value = ''
 }
 const listScope = [() => context.farmId, () => role.value, () => context.farms.find(f => f.id === context.farmId)?.area?.id, () => auth.user?.id, () => route.path]
 watch(listScope, clearScope, { flush: 'sync' })
@@ -304,28 +289,8 @@ watch(listScope, clearScope, { flush: 'sync' })
 // switching farm clears them.
 watch(() => context.farmId, (_, previous) => { if (previous) filters.$reset() })
 watch([...listScope, page, pageSize, search, status, dueOnly], loadList, { immediate: true })
-const optionControllers = {}
-async function loadOptions(resource, query, page, items, known, total, loadingOptions, errorRef) {
- optionControllers[resource]?.abort()
- if (!canView.value || !editor.value) { loadingOptions.value = false; return }
- const current = optionControllers[resource] = new AbortController()
- loadingOptions.value = true; errorRef.value = ''
- try {
-  const params = new URLSearchParams({ q: query, page: String(page), limit: '25' })
-  const result = await api(`${root()}/${resource}?${params}`, { signal: current.signal })
-  if (current.signal.aborted) return
-  items.value = result.data.items
-  total.value = result.data.pagination.total
-  known.value = [...new Map([...known.value, ...items.value].map(item => [item.id, item])).values()]
- } catch (err) { if (!current.signal.aborted) errorRef.value = err.message }
- finally { if (!current.signal.aborted) loadingOptions.value = false }
-}
-watch(customerSearch, () => { customerPage.value = 1 }, { flush: 'sync' })
-const reloadCustomers = () => loadOptions('customers', customerSearch.value, customerPage.value, customerOptions, knownCustomers, customerTotal, customerOptionsLoading, customerError)
-watch([editor, customerSearch, customerPage], reloadCustomers)
 onBeforeUnmount(() => {
  listController?.abort(); detailController?.abort(); actionController?.abort()
- optionControllers.customers?.abort()
 })
 </script>
 
@@ -385,8 +350,17 @@ onBeforeUnmount(() => {
 
      <v-card-text class="sale-editor-body">
       <v-form id="order-form" @submit.prevent="singleFlight(editorStep < 3 ? advanceEditor : saveDraft)">
-     <v-alert v-if="customerError" type="error" variant="tonal" class="mb-4">{{ customerError }}<v-btn variant="text" @click="reloadCustomers">Thử lại</v-btn></v-alert>
-      <section v-if="editorStep === 1" aria-label="Thông tin khách hàng của đơn"><h3 class="form-section-title">Thông tin khách hàng &amp; giao giống</h3><v-combobox :model-value="selectedCustomer || newCustomer.name" :items="selectedCustomerOptions" item-title="name" item-value="id" :item-props="customer => ({ subtitle: customer.phone || 'Chưa có số điện thoại' })" no-filter clearable label="Họ tên khách hàng *" placeholder="Gõ để tìm khách cũ, hoặc nhập tên khách mới" persistent-placeholder no-data-text="Chưa có khách trùng, nhập tiếp để thêm mới" maxlength="150" :loading="customerOptionsLoading" :disabled="saving" @update:model-value="pickCustomer" @update:search="searchCustomers" /><div class="form-grid"><v-text-field :model-value="selectedCustomer ? selectedCustomer.phone || '' : newCustomer.phone" label="Số điện thoại" maxlength="30" inputmode="tel" :readonly="Boolean(selectedCustomer)" :disabled="saving" @update:model-value="value => { newCustomer.phone = value; newCustomer.error = '' }" @keydown.enter.prevent="singleFlight(saveNewCustomer)" /><v-text-field :model-value="selectedCustomer ? selectedCustomer.address || '' : newCustomer.address" label="Địa chỉ" maxlength="4000" :readonly="Boolean(selectedCustomer)" :disabled="saving" @update:model-value="value => { newCustomer.address = value; newCustomer.error = '' }" @keydown.enter.prevent="singleFlight(saveNewCustomer)" /></div><v-alert v-if="newCustomer.error" type="error" variant="tonal" density="compact" class="mb-3">{{ newCustomer.error }}</v-alert><p v-if="selectedCustomer" class="muted">Khách đã có trong danh bạ. Muốn sửa thông tin, vào tab Khách hàng.</p><v-btn v-else variant="tonal" color="primary" size="small" prepend-icon="mdi-account-plus-outline" :loading="saving" :disabled="!newCustomer.name.trim()" @click="singleFlight(saveNewCustomer)">Thêm khách hàng</v-btn><Pagination v-model:page="customerPage" :page-size="25" :sizes="[25]" :total="customerTotal" :loading="customerOptionsLoading" /><v-text-field v-model="form.expectedDeliveryDate" type="date" label="Ngày dự kiến giao" :disabled="saving" class="mt-5" /><v-textarea v-model="form.notes" label="Ghi chú đơn hàng" rows="2" maxlength="4000" :disabled="saving" /></section>
+       <section v-if="editorStep === 1" aria-label="Khách hàng và thông tin giao hàng">
+        <OrderCustomer v-model:adding="addingCustomer" v-model:draft="newCustomer"
+          :endpoint="root() + '/customers'" :customer="selectedCustomer" :saving="saving"
+          @select="pickCustomer" @clear-error="actionError = ''" />
+        <div class="sale-customer-fields">
+         <v-text-field v-model="form.expectedDeliveryDate" type="date" label="Ngày dự kiến giao"
+           variant="outlined" density="comfortable" :disabled="saving" hide-details />
+         <v-textarea v-model="form.notes" label="Ghi chú đơn hàng" rows="2" auto-grow maxlength="4000"
+           variant="outlined" density="comfortable" :disabled="saving" hide-details />
+        </div>
+       </section>
 
        <section v-else-if="editorStep === 2" aria-label="Các lô giống trong đơn">
         <v-table class="sale-line-sheet" density="compact">
@@ -478,7 +452,7 @@ onBeforeUnmount(() => {
        </v-btn>
        <v-btn type="submit" form="order-form" color="primary" variant="flat" :loading="saving"
         :append-icon="editorStep < 3 ? 'mdi-arrow-right' : undefined">
-        {{ editorStep === 3 ? 'Lưu nháp' : 'Tiếp tục' }}
+        {{ editorStep === 1 && addingCustomer ? 'Lưu khách và tiếp tục' : editorStep === 3 ? 'Lưu nháp' : 'Tiếp tục' }}
        </v-btn>
 <v-btn v-if="editorStep === 3 && canQuickSale" color="warning" variant="flat" prepend-icon="mdi-cash-fast" :disabled="saving" @click="askQuickSale">Bán &amp; thu tiền ngay</v-btn>
       </div>
@@ -598,27 +572,13 @@ onBeforeUnmount(() => {
 
 .sale-customer-fields {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 16px;
+  margin-top: 22px;
+  padding-top: 22px;
+  border-top: 1px solid var(--sale-line);
 }
 
-.sale-notes-field {
-  margin-top: 16px;
-}
-
-.sale-customer-contact {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--sale-tint);
-  color: var(--sale-muted);
-  font-size: 0.83rem;
-}
-
-.sale-customer-contact span,
 .sale-draft-note {
   display: flex;
   align-items: center;
