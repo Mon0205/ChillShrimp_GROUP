@@ -1,36 +1,33 @@
 <script setup>
+import BatchReceive from './BatchReceive.vue'
 import { singleFlight } from '../../../utils/single-flight.js'
 const props = defineProps({ model: { type: Object, required: true } })
-const { canManage, transitions, statusNames, suppliers, tanks, loading, saving, error, formDialog, formRef, editingBatch, form, isTechnician, speciesOptions, requiredRule, batchCodeRules, quantityRules, lengthRule, dateOrderError, saveBatch, ref } = props.model
+const { canManage, transitions, statusNames, suppliers, saving, formDialog, formRef, editingBatch, form, isTechnician, speciesOptions, requiredRule, batchCodeRules, lengthRule, dateOrderError, saveBatch, ref } = props.model
 </script>
 
 <template>
-<v-dialog v-model="formDialog" max-width="820" scrollable>
-      <v-card class="dialog-card">
+<v-dialog v-model="formDialog" :max-width="editingBatch ? 820 : 1280" :persistent="saving" scrollable>
+      <BatchReceive v-if="formDialog && !editingBatch" :model="props.model" @close="formDialog = false" />
+      <v-card v-else-if="editingBatch" class="dialog-card">
           <v-btn class="form-dialog-close" type="button" icon="mdi-close" size="small" variant="text" aria-label="Đóng form" @click="formDialog = false" />
-          <span class="eyebrow">{{ editingBatch ? 'CẬP NHẬT HỒ SƠ' : 'TIẾP NHẬN ĐẦU VÀO' }}</span><h2>{{ editingBatch ? 'Thông tin lô giống' : 'Tiếp nhận lô giống' }}</h2>
+          <span class="eyebrow">CẬP NHẬT HỒ SƠ</span><h2>Thông tin lô giống</h2>
         <v-form ref="formRef" class="dialog-form" validate-on="blur" @submit.prevent="singleFlight(saveBatch, $event)">
-          <div v-if="!editingBatch" class="form-grid">
-            <div class="span-2"><label>Ao/bể đang trống <span class="required-mark">*</span></label><v-select v-model="form.tankId" :items="tanks" :item-title="tank => [tank?.code, tank?.name, tank?.area?.name].filter(Boolean).join(' · ')" item-value="id" no-data-text="Không có ao/bể đang trống" :rules="[requiredRule('Ao/bể')]" hide-details="auto" /></div>
-            <div><label>Mã lô giống <span class="required-mark">*</span></label><v-text-field v-model="form.batchCode" maxlength="50" :rules="batchCodeRules" hide-details="auto" /></div>
-          </div>
           <div class="form-grid">
             <template v-if="!isTechnician">
-              <div v-if="editingBatch"><label>Mã lô giống</label><v-text-field v-model="form.batchCode" maxlength="50" :rules="batchCodeRules" hide-details="auto" /></div>
-              <div v-if="editingBatch"><label>Trạng thái lô</label><v-select v-model="form.status" :items="[{ title: statusNames[editingBatch.status], value: editingBatch.status }, ...(transitions[editingBatch.status] || [])]" :disabled="!canManage || !transitions[editingBatch.status]?.length" hide-details="auto" /></div>
+              <div ><label>Mã lô giống</label><v-text-field v-model="form.batchCode" maxlength="50" :rules="batchCodeRules" hide-details="auto" /></div>
+              <div ><label>Trạng thái lô</label><v-select v-model="form.status" :items="[{ title: statusNames[editingBatch.status], value: editingBatch.status }, ...(transitions[editingBatch.status] || [])]" :disabled="!canManage || !transitions[editingBatch.status]?.length" hide-details="auto" /></div>
               <div><label>Nhà cung cấp</label><v-select v-model="form.supplierId" :items="suppliers" item-title="name" item-value="id" clearable hide-details="auto" /></div>
             </template>
             <div><label>Loài <span class="required-mark">*</span></label><v-select v-model="form.species" :items="speciesOptions" :rules="[requiredRule('Loài')]" hide-details="auto" /></div>
             <div><label>Giai đoạn phát triển <span class="required-mark">*</span></label><v-text-field v-model="form.developmentStage" maxlength="50" :rules="[requiredRule('Giai đoạn'), lengthRule('Giai đoạn', 50)]" hide-details="auto" /></div>
             <template v-if="!isTechnician">
-              <div v-if="editingBatch"><label>Số lượng hiện tại <span class="required-mark">*</span></label><v-text-field v-model="form.currentEstimatedQuantity" type="number" min="0" max="2147483647" :rules="[requiredRule('Số lượng hiện tại'), v => Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 2147483647 || 'Nhập số nguyên không âm hợp lệ.']" hide-details="auto" /></div>
-              <div v-if="!editingBatch"><label>Số lượng thực nhận <span class="required-mark">*</span></label><v-text-field v-model="form.initialQuantity" type="number" min="1" :rules="quantityRules" hide-details="auto" /></div>
+              <div ><label>Số lượng hiện tại <span class="required-mark">*</span></label><v-text-field v-model="form.currentEstimatedQuantity" type="number" min="0" max="2147483647" :rules="[requiredRule('Số lượng hiện tại'), v => Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 2147483647 || 'Nhập số nguyên không âm hợp lệ.']" hide-details="auto" /></div>
               <div><label>Ngày thả <span class="required-mark">*</span></label><v-text-field v-model="form.stockedDate" type="date" :rules="[requiredRule('Ngày thả')]" hide-details="auto" /></div>
               <div><label>Ngày dự kiến bán <span class="required-mark">*</span></label><v-text-field v-model="form.expectedSaleDate" type="date" :rules="[requiredRule('Ngày dự kiến bán'), () => !dateOrderError || dateOrderError]" :error-messages="dateOrderError" hide-details="auto" /></div>
             </template>
             <div class="span-2"><label>Ghi chú</label><v-textarea v-model="form.notes" maxlength="4000" rows="2" auto-grow :rules="[lengthRule('Ghi chú', 4000)]" hide-details="auto" /></div>
           </div>
-          <div class="dialog-actions"><v-btn variant="text" @click="formDialog = false">Hủy</v-btn><v-btn type="submit" color="primary" :loading="saving">{{ editingBatch ? 'Lưu thay đổi' : 'Tiếp nhận lô' }}</v-btn></div>
+          <div class="dialog-actions"><v-btn variant="text" @click="formDialog = false">Hủy</v-btn><v-btn type="submit" color="primary" :loading="saving">Lưu thay đổi</v-btn></div>
         </v-form>
       </v-card>
     </v-dialog>

@@ -1,7 +1,7 @@
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 
-export function useBatchForm({ saving, error, formDialog, formRef, editingBatch, form, emptyForm, canManage, isTechnician, dateOrderError, batchUrl, loadBatches, loadFormOptions, cleanOptional }) {
+export function useBatchForm({ saving, formDialog, formRef, editingBatch, form, emptyForm, canManage, isTechnician, dateOrderError, batchUrl, loadBatches, loadFormOptions, cleanOptional }) {
   function openCreate() {
     editingBatch.value = null
     form.value = emptyForm()
@@ -26,12 +26,9 @@ export function useBatchForm({ saving, error, formDialog, formRef, editingBatch,
   }
 
   async function saveBatch() {
+    if (!editingBatch.value || saving.value) return
     const validation = await formRef.value?.validate()
     if (!validation?.valid) return
-    if (!editingBatch.value && !form.value.tankId) {
-      showToast('Vui lòng chọn ao/bể đang trống.', 'error')
-      return
-    }
     if (dateOrderError.value) {
       showToast(dateOrderError.value, 'error')
       return
@@ -42,7 +39,7 @@ export function useBatchForm({ saving, error, formDialog, formRef, editingBatch,
       developmentStage: form.value.developmentStage.trim(),
       notes: cleanOptional(form.value.notes),
     } : {
-      ...(!editingBatch.value ? { tankId: form.value.tankId, initialQuantity: Number(form.value.initialQuantity) } : { currentEstimatedQuantity: Number(form.value.currentEstimatedQuantity) }),
+      currentEstimatedQuantity: Number(form.value.currentEstimatedQuantity),
       batchCode: form.value.batchCode.trim().toUpperCase(),
       supplierId: form.value.supplierId || null,
       species: form.value.species,
@@ -52,14 +49,14 @@ export function useBatchForm({ saving, error, formDialog, formRef, editingBatch,
       notes: cleanOptional(form.value.notes),
     }
     try {
-      await api(editingBatch.value ? batchUrl(editingBatch.value.id) : batchUrl(), {
-        method: editingBatch.value ? 'PATCH' : 'POST', body: JSON.stringify(payload),
+      await api(batchUrl(editingBatch.value.id), {
+        method: 'PATCH', body: JSON.stringify(payload),
       })
       if (editingBatch.value && canManage.value && Number(form.value.currentEstimatedQuantity) !== 0 && form.value.status !== editingBatch.value.status) {
         await api(`${batchUrl(editingBatch.value.id)}/status`, { method: 'PATCH', body: JSON.stringify({ status: form.value.status }) })
       }
       formDialog.value = false
-      showToast(editingBatch.value ? 'Đã cập nhật lô giống.' : 'Đã tiếp nhận lô giống.', 'success')
+      showToast('Đã cập nhật lô giống.', 'success')
       await Promise.all([loadBatches(), loadFormOptions()])
     } catch (err) {
       showToast(err.message, 'error')
@@ -68,5 +65,20 @@ export function useBatchForm({ saving, error, formDialog, formRef, editingBatch,
     }
   }
 
-  return { openCreate, openEdit, saveBatch }
+  async function saveReceipts(rows) {
+    if (!canManage.value || saving.value) return
+    saving.value = true
+    try {
+      const { data } = await api(batchUrl() + '/bulk', {
+        method: 'POST', body: JSON.stringify({ rows }),
+      })
+      formDialog.value = false
+      showToast('Đã tiếp nhận ' + data.receivedCount + ' lô giống.', 'success')
+      await Promise.all([loadBatches(), loadFormOptions()])
+    } finally {
+      saving.value = false
+    }
+  }
+
+  return { openCreate, openEdit, saveBatch, saveReceipts }
 }
