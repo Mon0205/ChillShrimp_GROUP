@@ -4,36 +4,21 @@ import { singleFlight } from '../../../utils/single-flight.js'
 import Pagination from '../../../components/pagination/index.vue'
 import DateRange from './DateRange.vue'
 import LoadingIndicator from '../../../components/loading/index.vue'
-import { computed, onMounted, ref, watch } from 'vue'
-import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
+import { onMounted, ref, watch } from 'vue'
+import { useWaterLogs } from './useWaterLogs.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 import { formatNumber as formatGrouped } from '../../../utils/number.js'
 
 const props = defineProps({ tankId: { type: String, default: '' }, formDraft: Object })
 const emit = defineEmits(['close-draft'])
-const farmContext = useFarmContext()
-const farms = ref([])
-const tanks = ref([])
-const logs = ref([])
-const pagination = ref({ total: 0, pageCount: 1 })
+const {
+  farmId, canRecord, farmUrl, loadFarms, tanks, logs, pagination,
+  loading, listLoading, saving, error, dialog, formRef, page, pageSize, filters,
+} = useWaterLogs(props.tankId)
 const summary = ref({ averageWaterChangePercentage: null })
-const loading = ref(true)
-const listLoading = ref(false)
-const saving = ref(false)
-const error = ref('')
-const dialog = ref(false)
-const formRef = ref(null)
-const page = ref(1)
-const pageSize = ref(10)
-const filters = ref({ tankId: props.tankId, from: '', to: '' })
 const form = ref(emptyForm())
 
-const farmId = computed({ get: () => farmContext.farmId, set: selectFarm })
-const selectedFarm = computed(() => farms.value.find((farm) => farm.id === farmId.value))
-const role = computed(() => selectedFarm.value?.role || '')
-const canRecord = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
-const pageCount = computed(() => Math.max(1, pagination.value.pageCount || 1))
 const tankRule = (value) => Boolean(value) || 'Vui lòng chọn ao/bể.'
 const percentageRule = (value) => value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100 || 'Tỷ lệ phải từ 0 đến 100%.'
 const dateRule = (value) => Boolean(value) && !Number.isNaN(new Date(value).getTime()) || 'Thời điểm thay nước không hợp lệ.'
@@ -47,13 +32,7 @@ function emptyForm() {
   }
 }
 
-function farmUrl(suffix = '') { return `/farms/${encodeURIComponent(farmId.value)}${suffix}` }
 function formatNumber(value) { return formatGrouped(value || 0, { maximumFractionDigits: 2 }) }
-
-async function loadFarms() {
-  await loadFarmContext()
-  farms.value = farmContext.farms
-}
 
 async function loadTanks() {
   tanks.value = []
@@ -168,7 +147,6 @@ watch(pageSize, () => { if (page.value === 1) loadLogs(); else page.value = 1 })
         <span>Tỷ lệ thay nước trung bình theo kết quả lọc</span>
         <strong>{{ formatNumber(summary.averageWaterChangePercentage) }}%</strong>
       </div>
-
 
       <LoadingIndicator v-if="loading" />
       <div v-else-if="error" class="state-message error-state">{{ error }}</div>

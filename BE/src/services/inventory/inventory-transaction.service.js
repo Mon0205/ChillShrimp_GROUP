@@ -1,3 +1,4 @@
+import { parseDate, parsePagination } from '../../utils/list-query.js'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
@@ -6,22 +7,6 @@ import { normalizeInventoryImportInput } from '../../utils/inventory-import.vali
 import { normalizeInventoryAdjustmentInput } from '../../utils/inventory-request.validation.js'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-function parsePagination(query) {
-  const page = query.page === undefined ? 1 : Number(query.page)
-  const limit = query.limit === undefined ? 50 : Number(query.limit)
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
-    throw createHttpError(400, 'Tham số page/limit không hợp lệ; limit phải từ 1 đến 100.')
-  }
-  return { page, limit, skip: (page - 1) * limit }
-}
-
-function parseDate(value, label) {
-  if (!value) return null
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) throw createHttpError(400, `${label} không hợp lệ.`)
-  return date
-}
 
 function areaScope(operation) {
   if (['OWNER', 'FARM_MANAGER'].includes(operation.membership.role)) return {}
@@ -85,7 +70,7 @@ export async function listInventoryUsageTransactions(operation) {
   return { items: items.map(serializeTransaction), pagination: { page, limit, total, pageCount: Math.ceil(total / limit) } }
 }
 
-export async function listInventoryImports(operation) {
+async function listTransactions(operation, transactionType) {
   const { page, limit, skip } = parsePagination(operation.filters)
   const supplyId = operation.filters.supplyId || null
   const from = parseDate(operation.filters.from, 'Ngày bắt đầu')
@@ -94,7 +79,7 @@ export async function listInventoryImports(operation) {
   if (from && to && from > to) throw createHttpError(400, 'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')
 
   const where = {
-    transactionType: 'import',
+    transactionType,
     supply: { is: { farmId: operation.farmId } },
     ...(supplyId ? { supplyId } : {}),
     ...(from || to ? { transactionDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
@@ -113,6 +98,10 @@ export async function listInventoryImports(operation) {
     prisma.inventoryTransaction.count({ where }),
   ])
   return { items: items.map(serializeTransaction), pagination: { page, limit, total, pageCount: Math.ceil(total / limit) } }
+}
+
+export function listInventoryImports(operation) {
+  return listTransactions(operation, 'import')
 }
 
 export async function recordInventoryImport(operation) {
@@ -261,33 +250,8 @@ function writeInventoryImports(farmId, actorId, imports, expiresAt = Infinity) {
   }, { timeout: 30_000 })
 }
 
-export async function listInventoryAdjustments(operation) {
-  const { page, limit, skip } = parsePagination(operation.filters)
-  const supplyId = operation.filters.supplyId || null
-  const from = parseDate(operation.filters.from, 'Ngày bắt đầu')
-  const to = parseDate(operation.filters.to, 'Ngày kết thúc')
-  if (supplyId && !UUID_PATTERN.test(supplyId)) throw createHttpError(400, 'Mã vật tư không hợp lệ.')
-  if (from && to && from > to) throw createHttpError(400, 'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')
-  const where = {
-    transactionType: 'adjustment',
-    supply: { is: { farmId: operation.farmId } },
-    ...(supplyId ? { supplyId } : {}),
-    ...(from || to ? { transactionDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
-  }
-  const [items, total] = await prisma.$transaction([
-    prisma.inventoryTransaction.findMany({
-      where,
-      include: {
-        supply: { select: { id: true, name: true, category: true, unit: true } },
-        creator: { select: { id: true, displayName: true, email: true } },
-      },
-      orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
-      skip,
-      take: limit,
-    }),
-    prisma.inventoryTransaction.count({ where }),
-  ])
-  return { items: items.map(serializeTransaction), pagination: { page, limit, total, pageCount: Math.ceil(total / limit) } }
+export function listInventoryAdjustments(operation) {
+  return listTransactions(operation, 'adjustment')
 }
 
 export async function recordInventoryAdjustment(operation) {

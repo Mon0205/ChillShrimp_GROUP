@@ -1,3 +1,5 @@
+import { parseDate, parsePagination } from '../../utils/list-query.js'
+import { scopedTankWhere } from './scoped-tank-where.js'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
@@ -6,36 +8,8 @@ import { lockCareLogTank } from '../farms/pond-tank.service.js'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-function scopedTankWhere(operation, extra = {}) {
-  if (!['OWNER', 'FARM_MANAGER'].includes(operation.membership.role) && !operation.membership.areaId) {
-    throw createHttpError(403, 'Tài khoản chưa được gán khu vực.')
-  }
-  return {
-    farmId: operation.farmId,
-    deletedAt: null,
-    ...(['OWNER', 'FARM_MANAGER'].includes(operation.membership.role) ? {} : { areaId: operation.membership.areaId }),
-    ...extra,
-  }
-}
-
 function parseUuid(value, label) {
   if (!UUID_PATTERN.test(value || '')) throw createHttpError(400, `${label} không hợp lệ.`)
-}
-
-function parseDate(value, label) {
-  if (!value) return null
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) throw createHttpError(400, `${label} không hợp lệ.`)
-  return date
-}
-
-function parsePagination(query) {
-  const page = query.page === undefined ? 1 : Number(query.page)
-  const limit = query.limit === undefined ? 50 : Number(query.limit)
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
-    throw createHttpError(400, 'Tham số page/limit không hợp lệ; limit phải từ 1 đến 100.')
-  }
-  return { page, limit, skip: (page - 1) * limit }
 }
 
 function asDecimal(value) {

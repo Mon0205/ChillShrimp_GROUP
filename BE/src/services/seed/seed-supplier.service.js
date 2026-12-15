@@ -1,3 +1,4 @@
+import { parsePagination } from '../../utils/list-query.js'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
 import { normalizePhone } from '../../utils/phone.validation.js'
@@ -48,15 +49,6 @@ function normalizeSupplierInput(body, { partial = false } = {}) {
     throw createHttpError(400, 'Không có thông tin nhà cung cấp cần cập nhật.')
   }
   return data
-}
-
-function parsePagination(query) {
-  const page = query.page === undefined ? 1 : Number(query.page)
-  const limit = query.limit === undefined ? 50 : Number(query.limit)
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
-    throw createHttpError(400, 'Tham số page/limit không hợp lệ; limit phải từ 1 đến 100.')
-  }
-  return { page, limit, skip: (page - 1) * limit }
 }
 
 async function findSupplier(farmId, supplierId) {

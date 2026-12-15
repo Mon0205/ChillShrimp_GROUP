@@ -7,7 +7,7 @@ import Pagination from '../../../components/pagination/index.vue'
 import DateRange from './DateRange.vue'
 import LoadingIndicator from '../../../components/loading/index.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
+import { useWaterLogs } from './useWaterLogs.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 import { formatNumber } from '../../../utils/number.js'
@@ -35,26 +35,12 @@ const methods = [
 ]
 const methodNames = Object.fromEntries(methods.map(({ title, value }) => [value, title]))
 
-const farmContext = useFarmContext()
-const farms = ref([])
-const tanks = ref([])
-const logs = ref([])
-const pagination = ref({ total: 0, pageCount: 1 })
-const loading = ref(true)
-const listLoading = ref(false)
-const saving = ref(false)
-const error = ref('')
-const dialog = ref(false)
-const formRef = ref(null)
-const page = ref(1)
-const pageSize = ref(10)
-const filters = ref({ tankId: props.tankId, from: '', to: '' })
+const {
+  farmId, canRecord, farmUrl, loadFarms, tanks, logs, pagination,
+  loading, listLoading, saving, error, dialog, formRef, page, pageSize, filters,
+} = useWaterLogs(props.tankId)
 const form = ref(emptyForm())
 
-const farmId = computed({ get: () => farmContext.farmId, set: selectFarm })
-const selectedFarm = computed(() => farms.value.find((farm) => farm.id === farmId.value))
-const role = computed(() => selectedFarm.value?.role || '')
-const canRecord = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
 const selectedMeasurementId = ref('')
 const chartMetric = ref('dissolvedOxygen')
 const chartHours = ref(24)
@@ -114,7 +100,6 @@ const chartTimes = computed(() => {
 function chartTime(value) {
   return formatChartTime(value)
 }
-const pageCount = computed(() => Math.max(1, pagination.value.pageCount || 1))
 const tankRule = (value) => Boolean(value) || 'Vui lòng chọn ao/bể.'
 const dateRule = (value) => Boolean(value) && !Number.isNaN(new Date(value).getTime()) || 'Thời điểm đo không hợp lệ.'
 const methodRule = (value) => methods.some((method) => method.value === value) || 'Phương pháp đo không hợp lệ.'
@@ -142,15 +127,9 @@ function emptyForm() {
   }
 }
 
-function farmUrl(suffix = '') { return `/farms/${encodeURIComponent(farmId.value)}${suffix}` }
 function formatValue(value) { return value === null || value === undefined ? null : formatNumber(value, { maximumFractionDigits: 3 }) }
 function measuredValues(log) {
   return measurements.filter(({ key }) => log[key] !== null && log[key] !== undefined && log[key] !== '').map((metric) => `${metric.title}: ${formatValue(log[metric.key])}${metric.unit ? ` ${metric.unit}` : ''}`)
-}
-
-async function loadFarms() {
-  await loadFarmContext()
-  farms.value = farmContext.farms
 }
 
 async function loadTanks() {
@@ -294,7 +273,6 @@ watch([() => selectedMeasurement.value?.id, chartHours, chartOffset, chartMetric
         <slot name="filters" />
         <DateRange v-model="filters" />
       </div>
-
 
       <section v-if="!loading && !listLoading && !error && selectedMeasurement" class="water-monitor" aria-label="Kết quả đo môi trường">
         <div class="water-reading-caption"><strong>{{ selectedMeasurement.tank?.code }} · {{ selectedMeasurement.tank?.name }}</strong><span>{{ formatDateTime(selectedMeasurement.recordedAt) }} · Kết quả đo trong trang hiện tại</span></div>

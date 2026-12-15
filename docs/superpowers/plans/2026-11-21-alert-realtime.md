@@ -34,7 +34,7 @@ Burst coalescing; open-detail refresh preserving notes; events during saving; sy
 
 ### Reproduce and limits
 
-Run `npm test` inside BE and FE. See `FE/e2e/README.md` for browser setup and commands; fixture: `BE/test-support/realtime-browser-server.mjs`. Test artifacts were absent at the start of this recheck and have been restored/expanded in the repository.
+The browser results above are historical. Reproducing them requires restoring the browser tests and their server fixture from the revision used for that run.
 
 Authenticated login using a real Neon account and writes to the real database were not performed. Service/browser write scenarios use test doubles; the real database checks above are read-only. Multiple backend replicas remain outside the agreed single-process scope.
 

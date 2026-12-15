@@ -1,3 +1,4 @@
+import { parsePagination } from '../../utils/list-query.js'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/prisma.js'
 import { createHttpError } from '../../utils/http.js'
@@ -5,15 +6,6 @@ import { INVENTORY_CATEGORIES, normalizeInventorySupplyInput } from '../../utils
 import { assertInventorySupplyDeletable } from '../../utils/inventory-supply.lifecycle.js'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-function parsePagination(query) {
-  const page = query.page === undefined ? 1 : Number(query.page)
-  const limit = query.limit === undefined ? 50 : Number(query.limit)
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
-    throw createHttpError(400, 'Tham số page/limit không hợp lệ; limit phải từ 1 đến 100.')
-  }
-  return { page, limit, skip: (page - 1) * limit }
-}
 
 function serializeSupply(supply) {
   return {

@@ -1,7 +1,8 @@
 <script setup>
 import SectionTabs from '../../components/section-tabs/index.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
+import { useSalesReportQuery } from '../../composables/sales-report-query.js'
 import { loadFarmContext, useFarmContext } from '../../composables/farm-context.js'
 import { api } from '../../services/api.js'
 import { toDateInput } from '../../utils/datetime.js'
@@ -16,7 +17,6 @@ const REPORT_ROLES = ['OWNER', 'FARM_MANAGER']
 const categoryNames = { feed: 'Thức ăn', medicine: 'Thuốc', chemical: 'Hóa chất', probiotic: 'Chế phẩm sinh học', other: 'Khác' }
 
 const route = useRoute()
-const router = useRouter()
 const farmContext = useFarmContext()
 const contextLoading = ref(true)
 const contextError = ref('')
@@ -87,12 +87,7 @@ function bars(rows, name, value) {
 const categoryBars = computed(() => bars(report.value?.byCategory || [], (row) => categoryName(row.category), 'materialCost'))
 const tankBars = computed(() => bars(report.value?.byTank || [], tankName, 'materialCost'))
 
-function syncQuery() {
-  const query = { ...route.query, from: from.value, to: to.value }
-  if (period.value === 'month') delete query.period
-  else query.period = period.value
-  router.replace({ query })
-}
+const syncQuery = useSalesReportQuery({ from, to, period })
 
 async function load() {
   controller?.abort()

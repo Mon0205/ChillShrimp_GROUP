@@ -1,7 +1,8 @@
 <script setup>
 import SectionTabs from '../../components/section-tabs/index.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
+import { useSalesReportQuery } from '../../composables/sales-report-query.js'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { api } from '../../services/api.js'
 import { downloadXlsx } from '../../utils/xlsx.js'
@@ -21,7 +22,6 @@ const batchStatusNames = { active: 'Đang ương', ready_for_sale: 'Sẵn sàng 
 const farmStatusNames = { active: 'Đang hoạt động', inactive: 'Ngừng hoạt động', archived: 'Đã lưu trữ' }
 
 const route = useRoute()
-const router = useRouter()
 const farmContext = useFarmContext()
 const contextLoading = ref(true)
 const contextError = ref('')
@@ -198,14 +198,7 @@ function exportReport() {
     detail)
 }
 
-function syncQuery() {
-  const query = { ...route.query, from: from.value, to: to.value }
-  if (period.value === 'month') delete query.period
-  else query.period = period.value
-  if (combined.value) query.scope = 'all'
-  else delete query.scope
-  router.replace({ query })
-}
+const syncQuery = useSalesReportQuery({ from, to, period, combined })
 
 async function load() {
   controller?.abort()
