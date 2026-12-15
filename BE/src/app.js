@@ -20,6 +20,7 @@ import { inventoryTransactionRouter } from './routes/inventory/inventory-transac
 import { costReportRouter } from './routes/inventory/cost-report/index.js'
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js'
 import { defaultBody, rejectUnsafeInput } from './middlewares/input-guard.middleware.js'
+import { chatRouter, chatToolRouter } from './routes/chat/index.js'
 
 export const app = express()
 app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173', credentials: true }))
@@ -46,6 +47,8 @@ app.use('/api/farms/:farmId/inventory-transactions', inventoryTransactionRouter)
 app.use('/api/farms/:farmId/inventory-reports', costReportRouter)
 app.use('/api/farms/:farmId/reports', feedingReportRouter)
 app.use('/api/farms/:farmId/dashboard', dashboardRouter)
+app.use('/api/farms/:farmId/chat', chatRouter)
+app.use('/api/internal/chat-tools', chatToolRouter)
 app.use('/api/farms', farmRouter)
 app.use(notFoundHandler)
 app.use(errorHandler)

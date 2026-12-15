@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
+import SearchAutocomplete from '../../components/search/index.vue'
 import { api } from '../../services/api.js'
 
 defineOptions({ inheritAttrs: false })

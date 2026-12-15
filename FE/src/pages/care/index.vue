@@ -1,5 +1,5 @@
 <script setup>
-import AppShell from '../../components/shell/index.vue'
+import SectionTabs from '../../components/section-tabs/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import FeedingLogsPage from './components/FeedingLogs.vue'
@@ -10,9 +10,13 @@ import TreatmentLogsPage from './components/TreatmentLogs.vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../composables/farm-context.js'
 import { api } from '../../services/api.js'
 
+import { useAuth } from '../../composables/auth.js'
+import { chatPrefill } from '../../composables/chat-prefill.js'
+
 const route = useRoute()
 const router = useRouter()
 const farmContext = useFarmContext()
+const auth = useAuth()
 const tankId = ref(typeof route.query.tankId === 'string' ? route.query.tankId : '')
 const tanks = ref([])
 const loadingTanks = ref(false)
@@ -25,6 +29,7 @@ const tabs = [
   { value: 'thresholds', title: 'Ngưỡng môi trường', icon: 'mdi-chart-bell-curve-cumulative', component: EnvironmentThresholdsPage },
   { value: 'treatments', title: 'Thuốc/chế phẩm', icon: 'mdi-flask-outline', component: TreatmentLogsPage },
 ]
+const navigationTabs = tabs.map(tab => ({ ...tab, id: `care-tab-${tab.value}` }))
 const activeTab = computed({
   get: () => tabs.some(tab => tab.value === route.query.tab) ? route.query.tab : 'feeding',
   set: tab => router.replace({ path: '/care-logs', query: { ...route.query, tab } }),
@@ -32,7 +37,16 @@ const activeTab = computed({
 const activeComponent = computed(() => tabs.find(tab => tab.value === activeTab.value).component)
 const farmId = computed({ get: () => farmContext.farmId, set: selectFarm })
 const role = computed(() => farmContext.farms.find(farm => farm.id === farmId.value)?.role)
+const formDraft = computed(() => {
+  const draft = chatPrefill.value
+  if (!auth.user?.id || draft?.userId !== auth.user.id) return null
+  return draft.farmId === farmId.value && draft.kind === activeTab.value ? draft.fields : null
+})
 const canView = computed(() => ['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role.value))
+
+function closeDraft(fields) {
+  if (formDraft.value === fields) chatPrefill.value = null
+}
 
 async function loadTanks() {
   const request = ++tankRequest
@@ -69,35 +83,27 @@ onMounted(async () => {
 </script>
 
 <template>
-<AppShell>
     <section class="care-page">
       <header class="page-header">
         <div class="section-page-title"><div><span class="page-kicker">VẬN HÀNH</span><h1>Nhật kí chăm sóc</h1></div></div>
       </header>
       <v-alert v-if="tankError" type="error" variant="tonal" class="mb-4">{{ tankError }}</v-alert>
       <div v-if="canView" class="care-workspace">
-        <v-tabs v-model="activeTab" color="primary" show-arrows class="care-tabs" aria-label="Loại nhật ký chăm sóc">
-          <v-tab v-for="tab in tabs" :id="`care-tab-${tab.value}`" :key="tab.value" :value="tab.value" aria-controls="care-panel" rounded="0"><v-icon :icon="tab.icon" size="19" class="mr-2" />{{ tab.title }}</v-tab>
-        </v-tabs>
+        <SectionTabs v-model="activeTab" :items="navigationTabs" label="Loại nhật ký chăm sóc" panel-id="care-panel" />
         <div id="care-panel" class="care-content" role="tabpanel" :aria-labelledby="`care-tab-${activeTab}`">
-          <component :is="activeComponent" :key="`${farmId}:${activeTab}`" v-bind="activeTab === 'thresholds' ? {} : { tankId: tankId || '' }">
+          <component :is="activeComponent" :key="`${farmId}:${activeTab}`" v-bind="activeTab === 'thresholds' ? {} : { tankId: tankId || '', formDraft }" @close-draft="closeDraft">
             <template #filters><v-select :model-value="tankId || null" @update:model-value="selectTank" :items="tanks" item-title="name" item-value="id" aria-label="Ao/bể" placeholder="Ao/bể" clearable :loading="loadingTanks" :disabled="!canView" variant="outlined" density="compact" hide-details /></template>
           </component>
         </div>
       </div>
       <v-alert v-else-if="farmContext.ready" type="info" variant="tonal">{{ farmId ? 'Bạn không có quyền xem nhật ký chăm sóc của trang trại này.' : 'Chọn trang trại để xem nhật ký chăm sóc.' }}</v-alert>
     </section>
-  </AppShell>
 </template>
 
 <style scoped>
 .care-page { display: grid; gap: 22px; min-width: 0; }
 h1 { margin: 0; font-size: 27px; letter-spacing: -.6px; }
 .care-workspace { min-width: 0; }
-.care-tabs { max-width: 100%; margin-bottom: 20px; border-bottom: 1px solid #dce7e8; }
-.care-tabs :deep(.v-tab) { min-height: 48px; font-size: 13px; padding-inline: 18px; letter-spacing: 0; }
-.care-tabs :deep(.v-tab--selected) { font-weight: 700; }
-.care-tabs :deep(.v-tab__overlay) { opacity: 0; }
 .care-content { min-width: 0; }
 .care-content :deep(section) { min-width: 0; }
 .care-content :deep(.list-actions) { display: flex; justify-content: flex-end; margin-bottom: 16px; }

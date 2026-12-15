@@ -1,6 +1,5 @@
 <script setup>
 import { singleFlight } from '../../utils/single-flight.js'
-import AppShell from '../../components/shell/index.vue'
 import { required, passwordRule, matchingPassword, otpRule, maxLength } from '../../utils/validation.js'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuth } from '../../composables/auth.js'
@@ -75,7 +74,6 @@ async function resetWithOtp(event) {
 </script>
 
 <template>
-<AppShell>
     <header class="page-header"><div><span class="page-kicker">CÁ NHÂN</span><h1>Thông tin cá nhân</h1></div></header>
     <v-progress-linear v-if="loading" indeterminate color="primary" rounded />
     <template v-else-if="profile">
@@ -119,7 +117,6 @@ async function resetWithOtp(event) {
       </div>
     </template>
     <div v-else class="profile-unavailable">Không thể tải thông tin tài khoản.</div>
-  </AppShell>
 </template>
 
 <style scoped>

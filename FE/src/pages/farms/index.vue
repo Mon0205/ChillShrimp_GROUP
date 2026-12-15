@@ -1,8 +1,7 @@
 <script setup>
 import { singleFlight } from '../../utils/single-flight.js'
-import LocalPages from '../../components/pagination/LocalPages.vue'
+import Pagination from '../../components/pagination/index.vue'
 import SectionTabs from '../../components/section-tabs/index.vue'
-import AppShell from '../../components/shell/index.vue'
 import LoadingIndicator from '../../components/loading/index.vue'
 import { required, codeRule, maxLength } from '../../utils/validation.js'
 import { useAuth } from '../../composables/auth.js'
@@ -180,7 +179,6 @@ onMounted(loadPage)
 </script>
 
 <template>
-<AppShell>
     <header class="page-header">
       <div class="farm-page-title"><div><span class="page-kicker">TỔ CHỨC</span><h1>Trang trại</h1></div></div>
 
@@ -196,7 +194,7 @@ onMounted(loadPage)
     <template v-else>
       <v-card class="farm-card" elevation="0">
         <div class="table-wrap">
-          <LocalPages :items="farms || []" v-slot="{ rows: pageRows }">
+          <Pagination :items="farms || []" v-slot="{ rows: pageRows }">
 <v-table class="mobile-records app-data-table farms-table">
             <thead><tr><th>Mã trại</th><th>Trang trại</th><th>Địa chỉ</th><th>Vai trò</th><th>Phạm vi</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
@@ -211,7 +209,7 @@ onMounted(loadPage)
               </tr>
             </tbody>
           </v-table>
-</LocalPages>
+</Pagination>
         </div>
       </v-card>
 
@@ -226,7 +224,7 @@ onMounted(loadPage)
         <div class="section-heading"><div><span class="eyebrow">{{ selectedFarm?.name }}</span><h2>Khu vực</h2></div><v-btn v-if="['OWNER', 'FARM_MANAGER'].includes(selectedRole)" color="primary" size="small" @click="openCreateArea">Tạo khu vực</v-btn></div>
         <LoadingIndicator v-if="areasLoading" />
         <div v-else-if="!areas.length" class="inline-empty">Chưa có khu vực trong trang trại này.</div>
-        <LocalPages v-else :items="areas || []" v-slot="{ rows: pageRows }">
+        <Pagination v-else :items="areas || []" v-slot="{ rows: pageRows }">
 <v-table class="mobile-records app-data-table areas-table">
           <thead><tr><th>Mã khu vực</th><th>Tên khu vực</th><th>Trạng thái</th><th v-if="['OWNER', 'FARM_MANAGER'].includes(selectedRole)">Thao tác</th></tr></thead>
           <tbody><tr v-for="area in pageRows" :key="area.id">
@@ -239,7 +237,7 @@ onMounted(loadPage)
             </div></td>
           </tr></tbody>
         </v-table>
-</LocalPages>
+</Pagination>
         </template>
         </v-card-text>
       </v-card>
@@ -273,7 +271,6 @@ onMounted(loadPage)
       </v-card>
     </v-dialog>
 
-  </AppShell>
 </template>
 
 <style scoped>

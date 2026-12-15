@@ -1,6 +1,5 @@
 <script setup>
 import { endOfDay, formatTime, recentDays, startOfDay } from '../../utils/datetime.js'
-import AppShell from '../../components/shell/index.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAlertRealtime } from '../../composables/alert-realtime.js'
@@ -154,7 +153,6 @@ onBeforeUnmount(() => { summaryController?.abort(); feedingController?.abort() }
 </script>
 
 <template>
-<AppShell>
   <div class="dashboard">
     <section class="welcome">
       <div class="heading">
@@ -216,7 +214,6 @@ onBeforeUnmount(() => { summaryController?.abort(); feedingController?.abort() }
       <TankTodayTable v-else-if="summary && role === 'TECHNICIAN'" :title="stats.scope?.wholeArea ? 'Ao/bể trong khu hôm nay' : 'Ao/bể của tôi hôm nay'" :rows="stats.tankRows" quick />
     </template>
   </div>
-</AppShell>
 </template>
 
 <style scoped>

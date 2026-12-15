@@ -22,6 +22,7 @@ enum InvitationStatus {
 }
 
 model User {
+  chatTurns           ChatTurn[]
   alertAssignmentNotifications AlertAssignmentNotification[]
   alertsResponsible AlertNotification[] @relation("AlertResponsible")
   alertsAssigned AlertNotification[] @relation("AlertAssigner")
@@ -60,6 +61,7 @@ model User {
 }
 
 model Farm {
+  chatTurns     ChatTurn[]
   alertAssignmentNotifications AlertAssignmentNotification[]
   customers Customer[]
   salesOrders SalesOrder[]
@@ -661,4 +663,23 @@ model AlertAssignmentNotification {
   @@index([farmId, recipientId, createdAt], map: "alert_assignment_notification_inbox_idx")
   @@index([recipientId, readAt], map: "alert_assignment_notification_unread_idx")
   @@map("alert_assignment_notifications")
+}
+
+model ChatTurn {
+  id            String   @default(uuid()) @db.Uuid
+  farmId        String   @map("farm_id") @db.Uuid
+  userId        String   @map("user_id")
+  question      String
+  answer        String
+  inputTokens   Int?     @map("input_tokens")
+  outputTokens  Int?     @map("output_tokens")
+  usageReported Boolean  @default(false) @map("usage_reported")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  farm          Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([id, createdAt])
+  @@index([farmId, userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId])
+  @@map("chat_turns")
 }

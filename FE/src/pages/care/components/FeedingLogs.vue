@@ -10,7 +10,8 @@ import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
 import { formatNumber } from '../../../utils/number.js'
 
-const props = defineProps({ tankId: { type: String, default: '' } })
+const props = defineProps({ tankId: { type: String, default: '' }, formDraft: Object })
+const emit = defineEmits(['close-draft'])
 const farmContext = useFarmContext()
 const farms = ref([])
 const tanks = ref([])
@@ -134,6 +135,16 @@ function openCreate() {
   form.value = emptyForm()
   formDialog.value = true
 }
+
+watch(() => props.formDraft, draft => {
+  if (!draft) return
+  form.value = { ...emptyForm(), unit: '', ...draft }
+  formDialog.value = true
+}, { immediate: true })
+
+watch(formDialog, isOpen => {
+  if (!isOpen && props.formDraft) emit('close-draft', props.formDraft)
+})
 
 async function saveLog() {
   const validation = await formRef.value?.validate()

@@ -2,14 +2,13 @@
 import { formatDateTime } from '../../utils/datetime.js'
 import { singleFlight } from '../../utils/single-flight.js'
 import Pagination from '../../components/pagination/index.vue'
-import AppShell from '../../components/shell/index.vue'
 import { required, emailRule, codeRule, maxLength } from '../../utils/validation.js'
 import { computed, onMounted, ref, toRefs, watch } from 'vue'
 import { useAuth } from '../../composables/auth.js'
 import { loadFarmContext, useFarmContext } from '../../composables/farm-context.js'
 import { showToast } from '../../composables/toast.js'
 import { useQueryState } from '../../composables/query-state.js'
-import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
+import SearchAutocomplete from '../../components/search/index.vue'
 import { api } from '../../services/api.js'
 
 const auth = useAuth()
@@ -175,7 +174,6 @@ watch(farmId, (_, previous) => { if (previous) page.value = 1 })
 </script>
 
 <template>
-<AppShell>
     <header class="page-header">
       <div class="page-title"><div><span class="page-kicker">ĐỘI NGŨ</span><h1>Thành viên</h1></div></div>
     <div v-if="manageableFarms.length && !loading" class="page-actions list-actions"><v-btn color="primary" prepend-icon="mdi-account-plus-outline" elevation="0" @click="inviteDialog = true">Thêm người dùng</v-btn></div>
@@ -219,7 +217,6 @@ watch(farmId, (_, previous) => { if (previous) page.value = 1 })
           <v-btn class="form-dialog-close" type="button" icon="mdi-close" size="small" variant="text" aria-label="Đóng form" @click="areaDialog = false" />
           <span class="eyebrow">PHẠM VI PHÂN QUYỀN</span><h2>Tạo khu vực</h2><v-form class="dialog-form" @submit.prevent="singleFlight(createArea, $event)"><label>Mã khu vực</label><v-text-field :rules="[codeRule]" v-model="newArea.code" @update:model-value="newArea.code = newArea.code.toUpperCase()" hide-details="auto" required/><label>Tên khu vực</label><v-text-field :rules="[required('tên'), maxLength(120)]" v-model="newArea.name" hide-details="auto" required/><div class="dialog-actions"><v-btn variant="text" @click="areaDialog = false">Hủy</v-btn><v-btn type="submit" color="primary" :loading="creatingArea">Tạo khu vực</v-btn></div></v-form></v-card></v-dialog>
 
-  </AppShell>
 </template>
 
 <style scoped>

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onUnmounted, ref } from 'vue'
-import SearchAutocomplete from '../../components/search/SearchAutocomplete.vue'
+import SearchAutocomplete from '../../components/search/index.vue'
 import { showToast } from '../../composables/toast.js'
 import { api } from '../../services/api.js'
 import { fromDateTimeInput, toDateTimeInput } from '../../utils/datetime.js'

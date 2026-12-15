@@ -1,7 +1,7 @@
 <script setup>
 import { formatDate, toDateInput } from '../../../utils/datetime.js'
 import { singleFlight } from '../../../utils/single-flight.js'
-import LocalPages from '../../../components/pagination/LocalPages.vue'
+import Pagination from '../../../components/pagination/index.vue'
 import LoadingIndicator from '../../../components/loading/index.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { loadFarmContext, selectFarm, useFarmContext } from '../../../composables/farm-context.js'
@@ -137,7 +137,7 @@ onMounted(loadPage)
       <template v-else>
         <section class="section-block">
           <p v-if="!thresholds.length" class="empty-message">Chưa có ngưỡng môi trường cho trang trại này.</p>
-          <div v-else class="table-wrap"><LocalPages :items="thresholds || []" v-slot="{ rows: pageRows }">
+          <div v-else class="table-wrap"><Pagination :items="thresholds || []" v-slot="{ rows: pageRows }">
 <v-table density="comfortable" class="mobile-records app-data-table threshold-table">
             <thead><tr><th>Thông số</th><th>Điều kiện áp dụng</th><th>Giới hạn cảnh báo</th><th>Hiệu lực</th><th>Trạng thái</th><th v-if="canManage">Thao tác</th></tr></thead>
             <tbody>
@@ -155,7 +155,7 @@ onMounted(loadPage)
               </tr>
             </tbody>
           </v-table>
-</LocalPages></div>
+</Pagination></div>
         </section>
       </template>
       </v-card>
