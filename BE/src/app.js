@@ -1,3 +1,4 @@
+import { operations } from './routes/operations.js'
 import { customerRouter, salesOrderRouter, revenueReportRouter } from './routes/sales/sales/index.js'
 import cors from 'cors'
 import express from 'express'
@@ -29,6 +30,7 @@ app.use(defaultBody)
 app.use(rejectUnsafeInput)
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }))
 app.use('/api/auth', authRouter)
+app.use('/api/farms/:farmId/operations', operations)
 app.use('/api/users', userRouter)
 app.use('/api/reports', revenueReportRouter)
 app.use('/api/farms/:farmId/customers', customerRouter)

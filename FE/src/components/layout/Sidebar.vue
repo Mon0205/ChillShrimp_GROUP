@@ -54,6 +54,8 @@ function closeMobileDrawer() {
         <v-list-item v-if="canViewFeedingReport" to="/feeding-report" prepend-icon="mdi-chart-bar" title="Báo cáo cho ăn" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="role !== 'WAREHOUSE_STAFF'" to="/farms" prepend-icon="mdi-home-city-outline" title="Trang trại" rounded="lg" @click="closeMobileDrawer" />
         <v-list-item v-if="canViewUsers" to="/users" prepend-icon="mdi-account-group-outline" title="Thành viên" rounded="lg" @click="closeMobileDrawer" />
+        <v-list-item v-if="canViewPondTanks(role)" to="/pond-history" prepend-icon="mdi-history" title="Lịch sử & bảo trì ao" rounded="lg" @click="closeMobileDrawer" />
+
       </v-list>
       <template #append>
         <v-menu location="top start" :offset="10">

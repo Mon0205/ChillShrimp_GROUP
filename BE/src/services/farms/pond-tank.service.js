@@ -32,6 +32,10 @@ const MAX_ASSIGNED_TANKS = 5
 const tankInclude = {
   area: { select: { id: true, code: true, name: true } },
   responsibleUser: { select: { id: true, displayName: true, email: true } },
+  seedBatches: {
+    where: { status: { in: ['active', 'ready_for_sale'] } },
+    select: { currentEstimatedQuantity: true },
+  },
 }
 const STATUS_TRANSITIONS = {
   empty: ['empty', 'active', 'cleaning', 'inactive'],
@@ -90,8 +94,12 @@ function scopedWhere(context, extra = {}) {
   }
 }
 
-function serializeTank(tank) {
-  return { ...tank, volumeM3: tank.volumeM3.toString() }
+function serializeTank({ seedBatches = [], ...tank }) {
+  return {
+    ...tank,
+    volumeM3: tank.volumeM3.toString(),
+    currentEstimatedQuantity: seedBatches.reduce((total, batch) => total + batch.currentEstimatedQuantity, 0),
+  }
 }
 
 async function validateResponsibleUser(tx, farmId, areaId, userId, excludeTankId) {

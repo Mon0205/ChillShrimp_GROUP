@@ -1,4 +1,5 @@
 <script setup>
+import BillingSettings from '../operations/BillingSettings.vue'
 import { singleFlight } from '../../utils/single-flight.js'
 import Pagination from '../../components/pagination/index.vue'
 import SectionTabs from '../../components/section-tabs/index.vue'
@@ -185,6 +186,7 @@ onMounted(loadPage)
     <div class="page-actions list-actions"><v-btn v-if="canCreateFarm" color="primary" variant="outlined" prepend-icon="mdi-home-plus-outline" @click="createDialog = true">Tạo trại</v-btn></div>
 </header>
     <SectionTabs section="farms" />
+    <BillingSettings v-if="farmContext.farms.find(f => f.id === farmId)?.role === 'OWNER'" :key="farmId" />
       
 
     <LoadingIndicator v-if="loading" />

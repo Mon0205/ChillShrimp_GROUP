@@ -4,7 +4,7 @@ import { singleFlight } from '../../../utils/single-flight.js'
 import Pagination from '../../../components/pagination/index.vue'
 import DateRange from './DateRange.vue'
 import LoadingIndicator from '../../../components/loading/index.vue'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useWaterLogs } from './useWaterLogs.js'
 import { showToast } from '../../../composables/toast.js'
 import { api } from '../../../services/api.js'
@@ -16,7 +16,7 @@ const {
   farmId, canRecord, farmUrl, loadFarms, tanks, logs, pagination,
   loading, listLoading, saving, error, dialog, formRef, page, pageSize, filters,
 } = useWaterLogs(props.tankId)
-const summary = ref({ averageWaterChangePercentage: null })
+const selectedTank = computed(() => tanks.value.find(tank => tank.id === filters.value.tankId))
 const form = ref(emptyForm())
 
 const tankRule = (value) => Boolean(value) || 'Vui lòng chọn ao/bể.'
@@ -56,7 +56,6 @@ async function loadLogs() {
     const result = await api(farmUrl(`/water-change-logs?${buildQuery()}`))
     logs.value = result.data.items
     pagination.value = result.data.pagination
-    summary.value = result.data.summary
   } catch (err) {
     logs.value = []
     error.value = err.message
@@ -141,11 +140,10 @@ watch(pageSize, () => { if (page.value === 1) loadLogs(); else page.value = 1 })
       <div class="filter-row list-controls">
         <slot name="filters" />
         <DateRange v-model="filters" />
-      </div>
-
-      <div v-if="summary.averageWaterChangePercentage !== null" class="summary-row">
-        <span>Tỷ lệ thay nước trung bình theo kết quả lọc</span>
-        <strong>{{ formatNumber(summary.averageWaterChangePercentage) }}%</strong>
+        <dl v-if="selectedTank?.currentEstimatedQuantity != null" class="water-change-metrics">
+          <dt>Giống ước tính</dt>
+          <dd>{{ formatNumber(selectedTank.currentEstimatedQuantity) }} con</dd>
+        </dl>
       </div>
 
       <LoadingIndicator v-if="loading" />
@@ -194,9 +192,21 @@ watch(pageSize, () => { if (page.value === 1) loadLogs(); else page.value = 1 })
 .eyebrow { margin:0 0 8px; color:#078575; font-size:10px; font-weight:800; letter-spacing:1px; }
 h2 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }
 .subtitle { margin:8px 0 0; color:#71827e; font-size:13px; }
-.filter-row { display:grid; grid-template-columns:minmax(150px,1fr) minmax(150px,1fr) auto; align-items:center; gap:12px; margin-bottom:16px; }
-.summary-row { display:flex; align-items:center; gap:12px; margin-bottom:16px; padding:13px 16px; border:1px solid #d7e8e3; border-radius:8px; background:#fff; color:#71827e; font-size:12px; }
-.summary-row strong { color:#173f3a; font-size:18px; }
+.filter-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.water-change-metrics {
+  margin: 0 0 0 auto;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #edf7f4;
+}
+.water-change-metrics dt { color: #42665e; font-size: 11px; }
+.water-change-metrics dd {
+  margin: 0;
+  color: #087565;
+  font-size: 16px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
 .state-message { padding:34px 20px; border:1px solid #dbe9e5; border-radius:8px; color:#71827e; background:#fff; text-align:center; }
 .error-state { color:#a33b3b; }
 .table-wrap { overflow:hidden; border:1px solid #dbe9e5; border-radius:8px; background:#fff; }
@@ -210,6 +220,9 @@ h2 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }
 .form-card { border-radius:8px !important; }
 .form-card :deep(.v-card-title) { padding:20px 22px 8px; font-size:18px; font-weight:800; }
 .form-card :deep(.v-card-text) { padding:12px 22px; }
-@media(max-width:760px) { .page-heading { align-items:flex-start; flex-direction:column; }.filter-row { grid-template-columns:1fr 1fr; }.filter-row .v-btn { grid-column:1/-1; }.table-wrap { overflow-x:auto; } }
+@media(max-width:760px) { .page-heading { align-items:flex-start; flex-direction:column; }.table-wrap { overflow-x:auto; } }
+@media (max-width: 600px) {
+  .water-change-metrics { flex-basis: 100%; margin-inline-start: 0; }
+}
 .empty-message { margin: 12px 0; color: #71827e; font-size: 13px; }
 </style>

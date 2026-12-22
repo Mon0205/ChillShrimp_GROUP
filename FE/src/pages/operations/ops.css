@@ -1,0 +1,97 @@
+.ops {
+  color: #184d47;
+  max-width: 1350px;
+  margin: auto;
+  padding: 18px 4px 60px;
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ops h1 {
+  font-size: clamp(24px, 3vw, 34px);
+  letter-spacing: -0.03em;
+}
+.ops h2 {
+  font-size: 19px;
+  margin-bottom: 12px;
+}
+.ops .panel {
+  border: 1px solid #dbe9e6;
+  background: white;
+  border-radius: 16px;
+  padding: 20px;
+  overflow: auto;
+}
+.ops .row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.ops .row > .v-input {
+  min-width: 155px;
+  flex: 1;
+}
+.ops .row > .v-btn {
+  max-width: 100%;
+}
+.ops .row > .v-btn .v-btn__content {
+  white-space: normal;
+}
+.ops summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 10px 0;
+}
+.ops article {
+  padding: 14px 0;
+  border-top: 1px solid #dbe9e6;
+  overflow-wrap: anywhere;
+}
+.ops .stat {
+  background: #e6f5ef;
+  padding: 14px;
+  border-radius: 12px;
+  flex: 1;
+  min-width: 135px;
+}
+.ops .stat b {
+  display: block;
+  font-size: 23px;
+}
+.ops table {
+  width: 100%;
+  font-size: 14px;
+  border-collapse: collapse;
+  text-align: left;
+}
+.ops td,
+.ops th {
+  padding: 11px 10px;
+  border-bottom: 1px solid #e4efec;
+  white-space: nowrap;
+}
+.ops th {
+  color: #4d716a;
+  background: #f5faf9;
+}
+.ops small {
+  color: #52716c;
+}
+.ops .v-alert {
+  flex: none;
+}
+.ops .scroll {
+  overflow: auto;
+}
+.ops .v-btn {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.ops .v-alert--type-error {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: white;
+}

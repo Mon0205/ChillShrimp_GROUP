@@ -1,4 +1,7 @@
 <script setup>
+import QuickSaleConfirm from './QuickSaleConfirm.vue'
+import OrderInvoicePdf from '../operations/OrderInvoicePdf.vue'
+import { normalizeVat, vatLabel, vatBreakdown, orderAmounts } from '../../utils/order-vat.js'
 import SearchAutocomplete from '../../components/search/index.vue'
 import OrderCustomer from './OrderCustomer.vue'
 import SalesLookup from './SalesLookup.vue'
@@ -33,8 +36,8 @@ const knownBatches = ref([])
 const selectedCustomer = ref(null)
 let draftLineId = 0
 
-function newDraftLine(batchId = '', quantity = '', unitPrice = '') {
- return { key: ++draftLineId, batchId, quantity, unitPrice }
+function newDraftLine(batchId = '', quantity = '', unitPrice = '', vatRate = '') {
+ return { key: ++draftLineId, batchId, quantity, unitPrice, vatRate: vatRate ?? '' }
 }
 const names = { draft: 'Nháp', confirmed: 'Đã xác nhận', partially_delivered: 'Giao một phần', delivered: 'Đã giao đủ', completed: 'Hoàn tất', cancelled: 'Đã hủy' }
 // Tabs follow an order's life: draft → waiting for delivery → fully delivered (money may still be due)
@@ -64,7 +67,7 @@ const statusColors = { draft: 'default', confirmed: 'info', partially_delivered:
 const creatorName = order => order?.creator?.displayName || order?.creator?.email || order?.createdBy || '—'
 const initials = name => String(name || '').trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase()
 const quantity = value => formatNumber(value || 0)
-const orderedQuantity = order => (order?.items || []).reduce((sum, item) => sum + item.quantity, 0)
+const orderedQuantity = order => (order?.items || []).reduce((sum, item) => sum + Number(item.quantity), 0)
 const deliveredQuantity = order => (order?.items || []).reduce((sum, item) => sum + item.deliveredQuantity, 0)
 const deliveryPercent = order => orderedQuantity(order) ? Math.min(100, deliveredQuantity(order) / orderedQuantity(order) * 100) : 0
 // Closed with part never delivered: the rest was cancelled (cancelledAt), but the order itself was not.
@@ -92,7 +95,23 @@ function lineAmount(item) {
  const cents = BigInt(item.quantity) * (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0')))
  return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`
 }
+const legacy = computed(() => !!form.value.id && form.value.vatRate == null)
+const draftVat = computed(() => legacy.value
+ ? vatBreakdown((form.value.items || []).map(item => ({ vatRate: item.vatRate, amount: lineAmount(item) })))
+ : orderAmounts(form.value.items || [], form.value.vatRate))
+const detailVat = computed(() => detail.value?.vatRate == null ? null
+ : orderAmounts(detail.value.items, detail.value.vatRate, isClosedShort(detail.value)))
+function orderPrices(f) {
+ return {
+  ...(legacy.value ? {} : { vatRate: normalizeVat(f.vatRate) }),
+  items: f.items.map(item => ({
+   batchId: item.batchId, quantity: Number(item.quantity), unitPrice: String(item.unitPrice),
+   ...(legacy.value && item.vatRate ? { vatRate: normalizeVat(item.vatRate) } : {}),
+  })),
+ }
+}
 const draftTotal = computed(() => {
+ if (!legacy.value) return draftVat.value?.gross
  const amounts = (form.value.items || []).map(lineAmount)
  if (!amounts.length || amounts.some(amount => amount === null)) return null
  const total = amounts.reduce((sum, amount) => sum + BigInt(amount.replace('.', '')), 0n)
@@ -106,7 +125,7 @@ const canClose = computed(() => wholeFarm.value && detail.value?.status === 'par
 const closePreview = computed(() => {
   const items = detail.value?.items || []
   const rows = items.map(item => ({ id: item.id, lot: item.batch?.batchCode || item.batchId, ordered: item.quantity, delivered: item.deliveredQuantity, dropped: item.quantity - item.deliveredQuantity, droppedValue: (item.quantity - item.deliveredQuantity) * Number(item.unitPrice) })).filter(row => row.dropped > 0)
-  const newTotal = items.reduce((sum, item) => sum + item.deliveredQuantity * Number(item.unitPrice), 0)
+  const newTotal = Number(orderAmounts(items, detail.value?.vatRate ?? '0', true)?.gross || 0)
   return { rows, newTotal, surplus: Math.max(0, Number(detail.value?.paidAmount || 0) - newTotal) }
 })
 const canCancel = computed(() => detail.value && (detail.value.status === 'draft' || wholeFarm.value && detail.value.status === 'confirmed') && !(detail.value.deliveries?.length))
@@ -161,7 +180,7 @@ function openCreate() {
  newCustomer.value = emptyNewCustomer()
  addingCustomer.value = false; selectedCustomer.value = null
  editorStep.value = 1; actionError.value = ''
- form.value = { customerId: '', expectedDeliveryDate: '', notes: '', items: [newDraftLine()] }; editor.value = true
+ form.value = { customerId: '', vatRate: '', expectedDeliveryDate: '', notes: '', items: [newDraftLine()] }; editor.value = true
 }
 function editDraft() {
  if (!canView.value || detail.value?.status !== 'draft') return
@@ -170,7 +189,7 @@ function editDraft() {
  knownBatches.value = order.items.map(i => ({ ...i.batch, id: i.batchId }))
  openCreate()
  selectedCustomer.value = order.customer ?? null
- form.value = { id: order.id, customerId: order.customerId, expectedDeliveryDate: order.expectedDeliveryDate?.slice(0, 10) || '', notes: order.notes || '', items: order.items.map(i => newDraftLine(i.batchId, String(i.quantity), i.unitPrice)) }
+ form.value = { id: order.id, vatRate: order.vatRate, customerId: order.customerId, expectedDeliveryDate: order.expectedDeliveryDate?.slice(0, 10) || '', notes: order.notes || '', items: order.items.map(i => newDraftLine(i.batchId, String(i.quantity), i.unitPrice, i.vatRate)) }
 }
 async function mutate(path, body, method = 'POST') {
  if (saving.value || !canView.value) return null
@@ -187,6 +206,8 @@ function validateDraft(step = 2) {
  if (!f.items?.length || f.items.length > 100) return 'Chọn từ 1 đến 100 lô giống.'
  if (f.items.some(i => !i.batchId || !positive(i.quantity) || !decimal(i.unitPrice))) return 'Chọn lô, số lượng nguyên dương và đơn giá tối đa 2 số thập phân.'
  if (f.items.some(i => !(Number(i.unitPrice) > 0))) return 'Đơn giá phải lớn hơn 0.'
+ if (!legacy.value && !normalizeVat(f.vatRate)) return 'Nhập VAT chung từ 0 đến 99,99% hoặc KCT nếu không chịu thuế.'
+ if (legacy.value && f.items.some(i => normalizeVat(i.vatRate) === null)) return 'VAT phải từ 0 đến 99,99% hoặc KCT.'
  if (new Set(f.items.map(i => i.batchId)).size !== f.items.length) return 'Không chọn trùng lô giống.'
  return ''
 }
@@ -199,7 +220,7 @@ async function saveDraft() {
  const f = form.value
  actionError.value = validateDraft()
  if (actionError.value) return
- const result = await mutate(`sales-orders${f.id ? `/${f.id}` : ''}`, { customerId: f.customerId, expectedDeliveryDate: f.expectedDeliveryDate || null, notes: f.notes || null, items: f.items.map(i => ({ batchId: i.batchId, quantity: Number(i.quantity), unitPrice: String(i.unitPrice) })) }, f.id ? 'PATCH' : 'POST')
+ const result = await mutate(`sales-orders${f.id ? `/${f.id}` : ''}`, { customerId: f.customerId, expectedDeliveryDate: f.expectedDeliveryDate || null, notes: f.notes || null, ...orderPrices(f) }, f.id ? 'PATCH' : 'POST')
  if (result) { editor.value = false; detail.value = result; detailTab.value = 'items'; detailOpen.value = true }
 }
 function askQuickSale() {
@@ -209,7 +230,7 @@ function askQuickSale() {
 async function sendQuickSale() {
  quickConfirm.value = false
  const f = form.value
- const body = { customerId: f.customerId, expectedDeliveryDate: f.expectedDeliveryDate || null, notes: f.notes || null, method: quickMethod.value, items: f.items.map(i => ({ batchId: i.batchId, quantity: Number(i.quantity), unitPrice: String(i.unitPrice) })) }
+ const body = { customerId: f.customerId, expectedDeliveryDate: f.expectedDeliveryDate || null, notes: f.notes || null, method: quickMethod.value, ...orderPrices(f) }
  // A sale whose answer never came may or may not have gone through. Only the very same request may reuse its key.
  const content = JSON.stringify([context.farmId, body])
  if (quickAttempt && quickAttempt.content !== content) {
@@ -278,6 +299,7 @@ async function transact(kind) {
  if (result) { detail.value = result; delete attempts[attemptKey]; deliveryRows.value = {}; payment.value.amount = ''; if (kind === 'deliveries') deliveryNotes.value = ''; else paymentNotes.value = '' }
 }
 function clearScope() {
+ quickConfirm.value = false
  listController?.abort(); detailController?.abort(); actionController?.abort()
  rows.value = []; total.value = 0; detail.value = null; detailOpen.value = false; editor.value = false; customerEditor.value = false
  knownBatches.value = []; selectedCustomer.value = null; form.value = {}; customerForm.value = {}; deliveryRows.value = {}; payment.value = { amount: '', method: 'cash' }; attempts = {}
@@ -323,7 +345,18 @@ onBeforeUnmount(() => {
     <Pagination v-model:page="page" v-model:page-size="pageSize" :total="total" :loading="loading" />
    </v-card>
 
-   <v-dialog v-model="quickConfirm" max-width="440"><v-card><v-card-title>Bán và thu tiền ngay?</v-card-title><v-card-text><p>Giao <strong>{{ quantity((form.items || []).reduce((sum, item) => sum + Number(item.quantity), 0)) }} con</strong> cho <strong>{{ selectedCustomer?.name }}</strong> và thu <strong>{{ money(draftTotal) }}</strong> {{ quickMethod === 'cash' ? 'tiền mặt' : 'chuyển khoản' }}.</p><p class="mt-3">Không hoàn tác được.</p></v-card-text><v-card-actions><v-spacer /><v-btn @click="quickConfirm = false">Hủy</v-btn><v-btn color="warning" variant="flat" @click="singleFlight(sendQuickSale)">Bán và thu tiền</v-btn></v-card-actions></v-card></v-dialog>
+   <QuickSaleConfirm
+    v-model="quickConfirm"
+    :customer="selectedCustomer?.name"
+    :count="quantity(orderedQuantity(form))"
+    :method="quickMethod"
+    :net="money(draftVat?.net)"
+    :rate="vatLabel(form.vatRate)"
+    :tax="money(draftVat?.tax)"
+    :total="money(draftTotal)"
+    :busy="saving"
+    @confirm="singleFlight(sendQuickSale)"
+   />
   <v-dialog v-model="customerEditor" max-width="600" :persistent="saving" scrollable><v-card class="operation-dialog">
     <div class="dialog-heading"><div><span class="eyebrow">DANH BẠ KHÁCH HÀNG</span><h2>{{ customerForm.id ? 'Chỉnh sửa khách hàng' : 'Thêm khách hàng' }}</h2></div><v-btn icon="mdi-close" variant="text" aria-label="Đóng thông tin khách hàng" :disabled="saving" @click="customerEditor = false" /></div>
     <v-card-text><v-form id="customer-form" @submit.prevent="singleFlight(saveCustomer, $event)"><v-text-field v-model="customerForm.name" label="Tên khách hàng *" maxlength="150" :disabled="saving" /><v-text-field v-model="customerForm.phone" label="Điện thoại" maxlength="30" :disabled="saving" /><v-textarea v-model="customerForm.address" label="Địa chỉ" maxlength="4000" rows="3" :disabled="saving" /><p class="muted">Chỉ tên khách hàng là bắt buộc. Thông tin liên hệ giúp lập đơn và giao giống thuận tiện hơn.</p><v-alert v-if="actionError" type="error" variant="tonal" class="mt-4">{{ actionError }}</v-alert></v-form></v-card-text>
@@ -363,6 +396,7 @@ onBeforeUnmount(() => {
        </section>
 
        <section v-else-if="editorStep === 2" aria-label="Các lô giống trong đơn">
+        <p class="mb-3 text-body-2">{{ legacy ? 'Đơn cũ dùng giá đã gồm VAT theo từng lô.' : 'Nhập đơn giá chưa thuế. VAT sẽ được cộng một lần cho toàn đơn.' }}</p>
         <v-table class="sale-line-sheet" density="compact">
          <thead>
           <tr>
@@ -370,6 +404,7 @@ onBeforeUnmount(() => {
            <th scope="col" class="sale-sheet-batch">Lô giống</th>
            <th scope="col" class="sale-sheet-value">Số con</th>
            <th scope="col" class="sale-sheet-value">Đơn giá (đ)</th>
+           <th v-if="legacy" scope="col" class="sale-sheet-vat">VAT (%)</th>
            <th scope="col" class="sale-sheet-number">Thành tiền</th>
            <th scope="col" class="sale-sheet-action"><span class="sr-only">Thao tác</span></th>
           </tr>
@@ -402,6 +437,10 @@ onBeforeUnmount(() => {
             <input v-model="item.unitPrice" class="sale-sheet-input sale-sheet-number" :aria-label="`Đơn giá dòng ${index + 1}`"
              type="text" inputmode="decimal" :disabled="saving" />
            </td>
+           <td v-if="legacy">
+            <input v-model="item.vatRate" class="sale-sheet-input" :aria-label="`VAT dòng ${index + 1}`"
+             type="text" placeholder="% / KCT" maxlength="8" :disabled="saving" />
+           </td>
            <td class="sale-sheet-number sale-sheet-total">{{ money(lineAmount(item)) }}</td>
            <td class="sale-sheet-action">
             <v-btn type="button" icon="mdi-close" variant="text" size="small"
@@ -425,25 +464,42 @@ onBeforeUnmount(() => {
         </dl>
 
         <v-table class="sale-review-table" density="compact">
-         <thead><tr><th scope="col">Lô giống</th><th scope="col">Số con</th><th scope="col">Đơn giá</th><th scope="col">Thành tiền</th></tr></thead>
+         <thead><tr><th scope="col">Lô giống</th><th scope="col">Số con</th><th scope="col">Đơn giá</th><th v-if="legacy" scope="col">VAT</th><th scope="col">Thành tiền</th></tr></thead>
          <tbody>
           <tr v-for="(item, index) in form.items" :key="index">
            <td>{{ batchName(item.batchId) }}</td>
            <td>{{ quantity(item.quantity) }}</td>
            <td>{{ money(item.unitPrice) }}</td>
+           <td v-if="legacy">{{ vatLabel(item.vatRate) }}</td>
            <td>{{ money(lineAmount(item)) }}</td>
           </tr>
          </tbody>
         </v-table>
         <p class="sale-draft-note"><v-icon icon="mdi-information-outline" size="17" /> Lượng giống được giữ khi xác nhận đơn.</p>
        </section>
+       <div v-if="editorStep > 1 && !legacy" class="order-vat" aria-live="polite">
+        <div><span>Tiền hàng trước thuế</span><strong>{{ money(draftVat?.net) }}</strong></div>
+        <div v-if="editorStep === 2">
+         <label for="order-vat">VAT toàn đơn (%)</label>
+         <v-text-field id="order-vat" v-model="form.vatRate" density="compact" variant="outlined" :disabled="saving"
+          maxlength="8" placeholder="Nhập % hoặc KCT" hide-details />
+        </div>
+        <div v-else><span>VAT toàn đơn</span><strong>{{ vatLabel(form.vatRate) }}</strong></div>
+        <small v-if="editorStep === 2">Nhập 0 nếu thuế suất 0%, hoặc KCT nếu không chịu thuế.</small>
+        <div><span>Tiền thuế VAT</span><strong>{{ money(draftVat?.tax) }}</strong></div>
+       </div>
+       <div v-else-if="editorStep > 1 && draftVat" class="sale-vat-summary" aria-live="polite">
+        <span>Trước thuế <strong>{{ money(draftVat.net) }}</strong></span>
+        <span>VAT <strong>{{ money(draftVat.tax) }}</strong></span>
+       </div>
+       <p v-else-if="editorStep > 1 && draftTotal" class="mt-3 text-body-2">Nhập VAT cho từng lô để xem tiền thuế.</p>
 <v-radio-group v-if="editorStep === 3 && canQuickSale" v-model="quickMethod" inline label="Thanh toán tại chỗ" hide-details class="mt-4" :disabled="saving"><v-radio label="Tiền mặt" value="cash" /><v-radio label="Chuyển khoản" value="bank_transfer" /></v-radio-group>
        <v-alert v-if="actionError" type="error" variant="tonal" density="compact" class="mt-4">{{ actionError }}</v-alert>
       </v-form>
      </v-card-text>
      <v-card-actions class="sale-editor-footer">
       <div v-if="editorStep > 1" class="sale-footer-total" aria-live="polite">
-       <span>{{ editorStep === 3 ? 'Tổng giá trị đơn' : 'Tạm tính' }}</span>
+       <span>Tổng thanh toán</span>
        <strong>{{ money(draftTotal) }}</strong>
       </div>
       <div class="sale-footer-buttons">
@@ -460,14 +516,77 @@ onBeforeUnmount(() => {
     </v-card>
    </v-dialog>
 
-   <v-dialog v-model="detailOpen" max-width="1080" :persistent="saving" scrollable><v-card class="operation-dialog">
-    <div class="dialog-heading"><div><span class="eyebrow">ĐƠN BÁN GIỐNG</span><h2>{{ detail?.orderCode || 'Chi tiết đơn bán giống' }}</h2><p v-if="detail">{{ creatorName(detail) }} phụ trách · {{ date(detail.createdAt) }}</p></div><v-btn icon="mdi-close" variant="text" aria-label="Đóng chi tiết đơn bán giống" :disabled="saving" @click="detailOpen = false" /></div><v-progress-linear v-if="detailLoading" indeterminate aria-label="Đang tải chi tiết" />
-    <v-card-text><v-alert v-if="actionError" type="error" variant="tonal" class="mb-5">{{ actionError }}<p v-if="detail && ['deliveries', 'payments'].includes(detailTab)">Nếu giao / thu tiền bị lỗi kết nối, bấm lại để gửi đúng nội dung giao dịch trước đó; các sửa đổi chưa được gửi.</p><v-btn v-else-if="!detail" variant="text" @click="detailOpen = false">Đóng và thử lại từ danh sách</v-btn></v-alert>
-     <template v-if="detail"><div class="detail-badges"><v-chip :color="statusColors[detail.status]" size="small">{{ names[detail.status] }}</v-chip><v-chip :color="detail.paymentStatus === 'paid' ? 'success' : 'warning'" size="small" variant="tonal">{{ payNames[detail.paymentStatus] }}</v-chip><v-chip v-if="isClosedShort(detail)" size="small" color="warning" variant="tonal">Đã đóng</v-chip></div><div class="detail-groups"><section aria-labelledby="sales-customer-heading"><h3 id="sales-customer-heading">Khách hàng &amp; giao nhận</h3><dl><div><dt>Khách hàng</dt><dd>{{ detail.customerName || detail.customer?.name || '—' }}</dd></div><div><dt>Điện thoại</dt><dd>{{ detail.customerPhone || detail.customer?.phone || '—' }}</dd></div><div><dt>Địa chỉ giao hàng</dt><dd>{{ detail.deliveryAddress || detail.customer?.address || '—' }}</dd></div></dl></section><section aria-labelledby="sales-order-heading"><h3 id="sales-order-heading">Thông tin đơn hàng</h3><dl><div><dt>Người phụ trách</dt><dd>{{ creatorName(detail) }}</dd></div><div><dt>Dự kiến giao</dt><dd>{{ formatDate(detail.expectedDeliveryDate, 'Chưa chọn ngày') }}</dd></div><div><dt>Ghi chú đơn hàng</dt><dd class="notes">{{ detail.notes || '—' }}</dd></div><template v-if="isClosedShort(detail)"><div v-if="detail.canceller"><dt>Người đóng đơn</dt><dd>{{ detail.canceller.displayName || detail.canceller.email }}</dd></div><div><dt>Thời điểm đóng</dt><dd>{{ date(detail.cancelledAt) }}</dd></div><div v-if="detail.cancellationReason"><dt>Lý do đóng</dt><dd class="notes">{{ detail.cancellationReason }}</dd></div></template></dl></section></div><div class="financial-summary"><div><small>Giá trị đơn</small><strong>{{ money(detail.totalAmount) }}</strong></div><div><small>Đã thu</small><strong class="green">{{ money(detail.paidAmount) }}</strong></div><div><small>Còn phải thu</small><strong :class="{ 'amount-due': Number(detail.outstandingAmount) > 0 }">{{ money(detail.outstandingAmount) }}</strong></div><div v-if="Number(detail.refundedAmount) > 0"><small>Đã hoàn lại khách</small><strong>{{ money(detail.refundedAmount) }}</strong></div></div>
-      <v-tabs v-model="detailTab" color="primary" class="detail-tabs" aria-label="Nội dung chi tiết đơn" show-arrows><v-tab value="items">Giống trong đơn</v-tab><v-tab value="deliveries">Giao hàng ({{ detail.deliveries?.length || 0 }})</v-tab><v-tab value="payments">Thu tiền ({{ detail.payments?.length || 0 }})</v-tab><v-tab v-if="canCancel" value="cancel">Hủy đơn</v-tab><v-tab v-if="canClose" value="close">Đóng đơn</v-tab></v-tabs>
-      <section v-if="detailTab === 'items'" class="detail-tab-content"><div class="table-wrap"><Pagination :items="detail.items || []" v-slot="{ rows: pageRows }">
-<v-table class="mobile-records"><thead><tr><th>Lô / bể</th><th>Đặt (con)</th><th>Đã giao</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody><tr v-for="item in pageRows" :key="item.id"><td data-label="Lô / bể"><strong>{{ item.batch?.batchCode }}</strong><small>{{ item.batch?.tank?.name }}</small></td><td data-label="Đặt (con)">{{ quantity(item.quantity) }}</td><td data-label="Đã giao">{{ quantity(item.deliveredQuantity) }}</td><td data-label="Đơn giá">{{ money(item.unitPrice) }}</td><td data-label="Thành tiền">{{ money(lineValue(detail, item)) }}</td></tr></tbody></v-table>
-</Pagination></div><p class="muted mt-4">{{ detail.status === 'draft' ? 'Đơn nháp chưa giữ lượng giống. Xác nhận đơn để kiểm tra và giữ lượng.' : 'Ghi nhận giao thực tế theo từng đợt. Đơn tự hoàn tất khi giao đủ và thu đủ tiền.' }}</p><div class="actions mt-5"><v-btn v-if="detail.status === 'draft' && canView" variant="outlined" :disabled="saving" @click="editDraft">Sửa nháp</v-btn><v-btn v-if="detail.status === 'draft' && wholeFarm" color="primary" :loading="saving" @click="changeStatus('confirm')">Xác nhận và giữ lượng</v-btn></div></section>
+   <v-dialog v-model="detailOpen" max-width="960" :persistent="saving" scrollable>
+    <v-card class="order-sheet">
+     <header class="sheet-head">
+      <v-icon icon="mdi-receipt-text-outline" color="primary" />
+      <div>
+       <h2>Chi tiết đơn bán giống</h2>
+       <small v-if="detail">{{ detail.orderCode }}</small>
+      </div>
+      <div v-if="detail" class="sheet-tags">
+       <v-chip :color="statusColors[detail.status]" size="small">{{ names[detail.status] }}</v-chip>
+       <v-chip :color="detail.paymentStatus === 'paid' ? 'success' : 'warning'" size="small" variant="tonal">{{ payNames[detail.paymentStatus] }}</v-chip>
+       <v-chip v-if="isClosedShort(detail)" size="small" color="warning" variant="tonal">Đã đóng</v-chip>
+      </div>
+      <v-btn icon="mdi-close" size="small" variant="text" aria-label="Đóng chi tiết đơn bán giống" :disabled="saving" @click="detailOpen = false" />
+     </header>
+     <v-progress-linear v-if="detailLoading" indeterminate aria-label="Đang tải chi tiết" />
+     <div class="sheet-body">
+      <v-alert v-if="actionError" type="error" variant="tonal" class="mb-5">{{ actionError }}<p v-if="detail && ['deliveries', 'payments'].includes(detailTab)">Nếu giao / thu tiền bị lỗi kết nối, bấm lại để gửi đúng nội dung giao dịch trước đó; các sửa đổi chưa được gửi.</p><v-btn v-else-if="!detail" variant="text" @click="detailOpen = false">Đóng và thử lại từ danh sách</v-btn></v-alert>
+      <template v-if="detail">
+       <div class="sheet-overview">
+        <section>
+         <strong>{{ detail.customerName || detail.customer?.name || '—' }}</strong>
+         <div><v-icon icon="mdi-phone-outline" /> {{ detail.customerPhone || detail.customer?.phone || '—' }}</div>
+         <div><v-icon icon="mdi-map-marker-outline" /> {{ detail.deliveryAddress || detail.customer?.address || '—' }}</div>
+        </section>
+        <section>
+         <div class="sheet-pair">{{ deliveryName(detail) }} <b>{{ progressText(detail) }}</b></div>
+         <v-progress-linear :model-value="deliveryPercent(detail)" height="6" color="primary" rounded aria-label="Tiến độ giao giống" />
+         <div class="sheet-pair">Dự kiến giao <b>{{ formatDate(detail.expectedDeliveryDate, 'Chưa chọn ngày') }}</b></div>
+        </section>
+       </div>
+       <div class="sheet-meta">
+        <span>{{ creatorName(detail) }} phụ trách · {{ date(detail.createdAt) }}</span>
+        <span v-if="detail.notes" class="notes">Ghi chú · {{ detail.notes }}</span>
+        <span v-if="isClosedShort(detail)">Đóng đơn · {{ detail.canceller?.displayName || detail.canceller?.email }} · {{ date(detail.cancelledAt) }} {{ detail.cancellationReason }}</span>
+       </div>
+      <v-tabs v-model="detailTab" color="primary" class="detail-tabs" aria-label="Nội dung chi tiết đơn" show-arrows><v-tab value="items">Giống trong đơn</v-tab><v-tab value="deliveries">Giao hàng ({{ detail.deliveries?.length || 0 }})</v-tab><v-tab value="payments">Thu tiền ({{ detail.payments?.length || 0 }})</v-tab><v-tab v-if="wholeFarm" value="invoices">Hóa đơn</v-tab><v-tab v-if="canCancel" value="cancel">Hủy đơn</v-tab><v-tab v-if="canClose" value="close">Đóng đơn</v-tab></v-tabs>
+      <section v-if="detailTab === 'items'" class="sheet-items"><div class="table-wrap"><Pagination :items="detail.items || []" v-slot="{ rows: pageRows }">
+       <table class="sheet-lines"><thead><tr><th>Lô / bể</th><th>Đặt (con)</th><th>Đã giao</th><th>Đơn giá</th><th v-if="!detailVat">VAT</th><th>Thành tiền</th></tr></thead><tbody><tr v-for="item in pageRows" :key="item.id">
+        <td data-label="Lô / bể"><strong>{{ item.batch?.batchCode }}</strong><small>{{ item.batch?.tank?.name }}</small></td>
+        <td data-label="Đặt (con)">{{ quantity(item.quantity) }}</td>
+        <td data-label="Đã giao">{{ quantity(item.deliveredQuantity) }}</td>
+        <td data-label="Đơn giá">{{ money(item.unitPrice) }}</td>
+        <td v-if="!detailVat" data-label="VAT">{{ vatLabel(item.vatRate) }}</td>
+        <td data-label="Thành tiền">{{ money(lineValue(detail, item)) }}</td></tr></tbody></table>
+</Pagination></div>
+      </section>
+      <section v-if="detailTab === 'items'" class="sheet-totals">
+       <div>
+        <div class="sheet-pair">Đã thu <b>{{ money(detail.paidAmount) }}</b></div>
+        <div v-if="Number(detail.refundedAmount) > 0" class="sheet-pair">Đã hoàn lại khách <b>{{ money(detail.refundedAmount) }}</b></div>
+        <div class="sheet-pair">Còn phải thu <b :class="{ 'amount-due': Number(detail.outstandingAmount) > 0 }">{{ money(detail.outstandingAmount) }}</b></div>
+       </div>
+       <div>
+        <template v-if="detailVat">
+         <div class="sheet-pair">Trước thuế <b>{{ money(detailVat.net) }}</b></div>
+         <div class="sheet-pair">VAT ({{ vatLabel(detail.vatRate) }}) <b>{{ money(detailVat.tax) }}</b></div>
+        </template>
+        <div class="sheet-pair sheet-total">Tổng thanh toán <b>{{ money(detail.totalAmount) }}</b></div>
+       </div>
+      </section>
+      <div v-else-if="detailTab !== 'invoices'" class="sheet-balance">
+       <span>Giá trị đơn <b>{{ money(detail.totalAmount) }}</b></span>
+       <span>Đã thu <b>{{ money(detail.paidAmount) }}</b></span>
+       <span>Còn phải thu <b>{{ money(detail.outstandingAmount) }}</b></span>
+       <span v-if="Number(detail.refundedAmount) > 0">Đã hoàn <b>{{ money(detail.refundedAmount) }}</b></span>
+      </div>
+      <section v-if="detailTab === 'items' && detail.status === 'draft'">
+       <p class="muted mt-4">Đơn nháp chưa giữ lượng giống. Xác nhận đơn để kiểm tra và giữ lượng.</p>
+       <div class="actions mt-5"><v-btn v-if="detail.status === 'draft' && canView" variant="outlined" :disabled="saving" @click="editDraft">Sửa nháp</v-btn><v-btn v-if="detail.status === 'draft' && wholeFarm" color="primary" :loading="saving" @click="changeStatus('confirm')">Xác nhận và giữ lượng</v-btn></div></section>
+      <OrderInvoicePdf v-else-if="detailTab === 'invoices' && wholeFarm" :key="detail.id" :order="detail" />
       <section v-else-if="detailTab === 'deliveries'" class="detail-tab-content"><div class="delivery-summary"><span>{{ deliveryName(detail) }}</span><strong>{{ progressText(detail) }}</strong></div><v-progress-linear :model-value="deliveryPercent(detail)" color="primary" rounded height="5" class="mb-5" aria-label="Tiến độ giao đơn" /><v-form v-if="canDeliver" class="transaction" @submit.prevent="singleFlight(transact, 'deliveries')"><h3>Ghi nhận giao giống</h3><p class="muted mb-4">Nhập số con thực giao của từng lô trong đợt này.</p><template v-for="item in detail.items" :key="item.id"><v-text-field v-if="item.quantity > item.deliveredQuantity" v-model="deliveryRows[item.id]" :label="`${item.batch?.batchCode || 'Lô'} · Còn ${item.quantity - item.deliveredQuantity} con`" inputmode="numeric" :disabled="saving" /></template><v-textarea v-model="deliveryNotes" label="Ghi chú giao hàng" rows="2" maxlength="4000" :disabled="saving" /><v-btn color="primary" type="submit" :loading="saving">Ghi nhận giao hàng</v-btn></v-form><h3 class="history-heading">Lịch sử giao hàng</h3><p v-if="!detail.deliveries?.length" class="muted">Chưa có lần giao.</p><Pagination :items="detail.deliveries || []" v-slot="{ rows: pageRows }">
 <article v-for="delivery in pageRows" :key="delivery.id" class="history"><div class="history-icon"><v-icon icon="mdi-truck-delivery-outline" size="20" /></div><div><strong>{{ date(delivery.createdAt) }}</strong><small>{{ delivery.creator?.displayName || delivery.creator?.email || delivery.createdBy }}</small><p v-for="item in delivery.items" :key="item.id">{{ detail.items.find(i => i.id === item.orderItemId)?.batch?.batchCode || item.orderItemId }}: {{ quantity(item.quantity) }} con</p><p class="notes">{{ delivery.notes }}</p></div></article>
 </Pagination></section>
@@ -482,11 +601,103 @@ onBeforeUnmount(() => {
         <v-textarea v-model="reason" label="Lý do đóng đơn *" maxlength="4000" rows="3" :disabled="saving" /><v-btn color="error" variant="outlined" :disabled="saving" @click="changeStatus('close')">Đóng đơn</v-btn></section>
       <section v-else-if="detailTab === 'cancel' && canCancel" class="detail-tab-content"><v-alert type="warning" variant="tonal" class="mb-5">Chỉ hủy đơn chưa giao giống. Hủy đơn sẽ giải phóng lượng giống đã giữ.</v-alert><v-alert v-if="Number(detail.paidAmount) > 0" type="info" variant="tonal" class="mb-5">Đơn đã thu {{ money(detail.paidAmount) }}. Hủy đơn nghĩa là hoàn lại toàn bộ số tiền này cho khách. Hãy ghi cách hoàn (tiền mặt hoặc chuyển khoản, số tham chiếu) vào lý do hủy.</v-alert><v-checkbox v-if="Number(detail.paidAmount) > 0" v-model="refundConfirmed" :label="`Tôi xác nhận sẽ hoàn lại ${money(detail.paidAmount)} cho khách`" :disabled="saving" hide-details class="mb-3" /><v-textarea v-model="reason" label="Lý do hủy *" maxlength="4000" rows="3" :disabled="saving" /><v-btn color="error" variant="outlined" :disabled="saving" @click="changeStatus('cancel')">Hủy đơn bán giống</v-btn></section>
      </template>
-    </v-card-text><v-card-actions class="dialog-actions"><v-btn :disabled="saving" @click="detailOpen = false">Đóng</v-btn></v-card-actions>
+     </div>
    </v-card></v-dialog>
   </section>
 </template>
 <style scoped>
+.order-sheet {
+  --rule: #dce8e5;
+  --ink: #173e39;
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.sheet-head, .sheet-tags, .sheet-pair, .sheet-balance {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sheet-head {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--rule);
+  flex: none;
+}
+.sheet-head > .v-icon {
+  width: 42px;
+  height: 42px;
+  background: #e4f6f1;
+  border-radius: 12px;
+}
+.sheet-head h2 { margin: 0; font-size: 19px; line-height: 1.35; }
+.sheet-head small { color: #617c78; font-size: 12px; }
+.sheet-tags { margin-left: auto; flex-wrap: wrap; gap: 6px; }
+.sheet-head .v-btn:last-child { margin-left: auto; }
+.sheet-tags + .v-btn:last-child { margin-left: 0; }
+.sheet-body { padding: 18px 24px 22px; overflow: auto; }
+.sheet-overview, .sheet-totals {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 8%;
+  align-items: center;
+}
+.sheet-overview section { display: grid; gap: 5px; min-width: 0; }
+.sheet-overview strong { font-size: 17px; }
+.sheet-overview .v-icon { color: #56847d; font-size: 16px; margin-right: 4px; }
+.sheet-overview .v-progress-linear { margin: 5px 0; }
+.sheet-meta {
+  display: grid;
+  gap: 4px;
+  color: #627975;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.order-sheet .detail-tabs { margin: 0 0 14px; border-bottom: 1px solid var(--rule); }
+.sheet-lines { border-collapse: collapse; width: 100%; }
+.sheet-lines th, .sheet-lines td {
+  text-align: right;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.sheet-lines th { background: #f2f7f6; color: #476560; font-size: 13px; }
+.sheet-lines :is(td, th):first-child { text-align: left; }
+.sheet-lines small { display: block; font-size: 12px; color: #627975; }
+.sheet-lines td:last-child { font-weight: 700; }
+.sheet-totals, .sheet-balance {
+  background: #eff9f6;
+  padding: 14px 18px;
+  border-radius: 12px;
+  margin-top: 14px;
+  color: #476560;
+}
+.sheet-totals { grid-template-columns: 1fr 1.1fr; align-items: start; }
+.sheet-pair, .sheet-balance { justify-content: space-between; }
+.sheet-balance { flex-wrap: wrap; margin: 0 0 14px; }
+.sheet-pair b { text-align: right; color: var(--ink); }
+.sheet-pair + .sheet-pair { margin-top: 6px; }
+.sheet-total { border-top: 1px solid #c9e4de; padding-top: 7px; font-weight: 600; }
+.sheet-total b { color: #007c6c; font-size: 18px; }
+.sheet-pair .amount-due { color: #aa5000; }
+@media (max-width: 740px) {
+  .sheet-head { flex-wrap: wrap; padding: 12px 14px; gap: 6px; }
+  .sheet-head > div:first-of-type { flex: 1; min-width: 0; }
+  .sheet-head > .v-icon { display: none; }
+  .sheet-head h2 { font-size: 17px; }
+  .sheet-tags { order: 3; width: 100%; }
+  .sheet-body { padding: 14px; }
+  .sheet-overview, .sheet-totals { grid-template-columns: 1fr; gap: 12px; }
+  .sheet-totals { padding: 12px; }
+  .sheet-lines, .sheet-lines tbody { display: block; }
+  .sheet-lines thead { display: none; }
+  .sheet-lines tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; border-bottom: 1px solid var(--rule); padding: 10px 0; }
+  .sheet-lines td { padding: 0; border: 0; }
+  .sheet-lines td:first-child, .sheet-lines td:nth-child(even) { text-align: left; }
+  .sheet-lines td:first-child { grid-column: 1/-1; display: flex; justify-content: space-between; }
+  .sheet-lines td:not(:first-child)::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 400; color: #627975; }
+  .sheet-lines td:last-child { grid-column: 2; text-align: right; }
+}
+
 .page-overview{border:1px solid #dfe8e2;border-radius:12px;background:white;overflow:hidden}.overview-caption{padding:12px 22px;border-bottom:1px solid #e5ece3;color:#6d8373;font-size:9px;letter-spacing:1px;font-weight:700}.overview-caption span{float:right;letter-spacing:0;font-weight:400;font-size:10px}.overview-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.overview-grid>div{padding:20px 24px}.overview-grid>div+div{border-left:1px solid #e5ece3}.overview-grid small,.overview-grid span{display:block;font-size:11px;line-height:1.7;color:#74897a}.overview-grid strong{display:block;font-size:28px;line-height:1.3;margin:8px 0;color:#183f35}.overview-grid span{font-size:10px}.overview-highlight{background:#edf5ee}.sales-page{display:grid;gap:24px;color:#193e35;min-width:0}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:24px}.eyebrow{display:block;font-size:10px;line-height:1.5;font-weight:750;letter-spacing:1.8px;color:#087f6e;margin-bottom:8px}h1{font-size:30px;font-weight:700;letter-spacing:-.7px;line-height:1.25}h2{font-size:20px;line-height:1.4}h3{font-size:16px}.page-heading p{font-size:13px;line-height:1.7;color:#6a7e74;margin:10px 0 0}.list-card{border:1px solid #dfe8e2;border-radius:12px!important;overflow:hidden}.panel-heading{display:flex;justify-content:space-between;align-items:center;padding:18px 22px 4px;gap:16px}.panel-heading h2{font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}.count{font-size:11px;padding:2px 7px;border-radius:5px;background:#edf3ef;color:#688075}.status-tabs{padding:0 20px;border-bottom:1px solid #e4ece6}.status-tabs :deep(.v-tab){font-size:12px;text-transform:none;letter-spacing:0;min-width:0;padding:0 14px}.list-toolbar{padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid #e4ece6;background:#fff}.list-toolbar>.v-input{max-width:440px}.due-filter{flex-shrink:0;margin-right:auto;font-size:12px!important}.list-toolbar :deep(.v-field){font-size:13px;background:#f7f9f6}.toolbar-caption{font-size:11px;color:#788b80}.table-wrap{overflow-x:auto;max-width:100%}.sales-table{font-size:12px!important}.sales-table :deep(td){padding:20px!important;vertical-align:middle!important;border-bottom-color:#edf1ec!important;white-space:nowrap}.sales-table :deep(tr:last-child td){border-bottom:0!important}.sales-table :deep(tbody tr:hover){background:#f8fbf8}.sales-table :deep(.v-chip){font-size:10px;font-weight:650;height:23px}.sales-table strong{font-size:12px;line-height:1.5}.sales-table small,.operation-dialog td small{display:block;color:#72887c;font-size:10px;line-height:1.7;margin-top:5px}.sales-table .customer-name{font-size:11px;color:#486457}.sales-table .address{max-width:350px;min-width:180px;white-space:normal!important;overflow-wrap:anywhere;line-height:1.8}.order-code,.green{color:#087f6e}.person{display:flex;align-items:center;gap:10px;max-width:220px;white-space:normal;overflow-wrap:anywhere}.initials{width:36px;height:36px;border-radius:11px;background:#edf3e9;color:#53775c;font-size:12px;font-weight:700;display:grid;place-items:center;flex-shrink:0}.initials.small{width:28px;height:28px;border-radius:50%;font-size:9px}.delivery-progress{max-width:110px;margin-top:9px}.amount-due{color:#a66616!important}.empty{padding:48px 24px;text-align:center;color:#75867c}.empty .v-icon{color:#8ea89a;margin-bottom:15px}.empty h3{color:#365b4c;margin-bottom:10px;font-size:15px}.empty p,.footnote{font-size:12px;color:#7b8d82;line-height:1.7}.footnote{display:flex;gap:8px;align-items:flex-start;margin:0}.operation-dialog{border-radius:15px!important;color:#193e35}.dialog-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:24px 28px;border-bottom:1px solid #e0e9e2;flex-shrink:0}.dialog-heading .eyebrow{margin-bottom:5px}.dialog-heading p{font-size:12px;color:#71877b;margin:8px 0 0}.dialog-heading>.v-btn{margin:-6px -12px 0 0;flex-shrink:0}.operation-dialog :deep(.v-card-text){padding:26px 28px!important;min-height:0}.operation-dialog :deep(.v-field){font-size:13px}.operation-dialog :deep(.v-label){font-size:13px}.dialog-actions{padding:16px 28px!important;border-top:1px solid #e0e9e2;justify-content:flex-end;gap:10px;flex-shrink:0;background:#fff}.wizard-steps{list-style:none;display:flex;gap:20px;margin:0 0 30px;padding:0}.wizard-steps li{display:flex;align-items:center;gap:9px;font-size:12px;color:#8a9a90;flex:1}.wizard-steps li:not(:last-child):after{content:'';height:1px;flex:1;background:#e0e9db;margin-left:8px}.wizard-steps li span{width:28px;height:28px;display:grid;place-items:center;background:#f0f4ed;border:1px solid #dfe7d8;border-radius:50%;font-size:11px;flex-shrink:0}.wizard-steps li.active{color:#087f6e;font-weight:700}.wizard-steps li.active span,.wizard-steps li.done span{background:#087f6e;border-color:#087f6e;color:#fff}.form-section-title{font-size:17px;margin-bottom:24px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.draft-item{border:1px solid #dfe8df;border-radius:10px;padding:18px;margin-bottom:18px}.draft-item-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;font-size:13px}.line-total{border-top:1px solid #e5ece1;padding-top:12px;display:flex;justify-content:space-between;font-size:12px;color:#6c8271}.line-total strong{color:#193e35}.review-grid,.detail-groups dl{display:grid;gap:20px}.review-grid{grid-template-columns:1fr 1fr;margin:0 0 26px}.review-grid dt,.detail-groups dt{font-size:11px;color:#7b8b7e}.review-grid dd,.detail-groups dd{font-size:13px;font-weight:550;line-height:1.8;margin:5px 0 0;overflow-wrap:anywhere}.review-total{margin-top:20px;padding:20px;background:#f2f6ec;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:15px;font-size:14px}.review-total strong{font-size:21px}.detail-badges{display:flex;gap:8px;flex-wrap:wrap}.detail-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:24px}.detail-groups section{padding:20px;border:1px solid #dfe8df;border-radius:10px}.detail-groups h3{font-size:14px;margin-bottom:20px}.financial-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;background:#f3f7ee;border:1px solid #e0e8d9;border-radius:10px;margin:24px 0}.financial-summary>div{padding:20px;overflow-wrap:anywhere}.financial-summary small{font-size:11px;color:#6e8371;display:block}.financial-summary strong{font-size:18px;display:block;margin-top:9px}.detail-tabs{border-bottom:1px solid #dfe8df}.detail-tabs :deep(.v-tab){font-size:12px;text-transform:none;letter-spacing:0}.detail-tab-content{padding-top:24px}.detail-tab-content :deep(td){font-size:12px!important;white-space:nowrap}.muted{font-size:12px;color:#708575;line-height:1.8}.transaction{padding:22px;border:1px solid #dfe8df;border-radius:10px;background:#fafcf8;margin-bottom:26px}.transaction h3{font-size:15px;margin-bottom:12px}.history-heading{font-size:15px;margin:26px 0 16px}.history{display:flex;gap:14px;border:1px solid #e3ebe1;border-radius:9px;padding:18px;margin-top:12px;font-size:12px;line-height:1.8}.history small{display:block;color:#7a8e7e;margin-top:5px;font-size:11px}.history p{margin:6px 0 0}.history-icon{color:#087f6e;background:#eef5eb;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;flex-shrink:0}.delivery-summary{display:flex;justify-content:space-between;gap:20px;line-height:1.8;font-size:13px;margin-bottom:12px}.actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}.notes{white-space:pre-wrap;overflow-wrap:anywhere}.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:900px){.toolbar-caption{display:none}.financial-summary strong{font-size:15px}.financial-summary>div{padding:16px}.sales-table :deep(td){padding:16px!important}}
 @media(max-width:600px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-grid>div{padding:18px}.overview-grid>div:nth-child(3){border-left:0}.overview-grid>div:nth-child(n+3){border-top:1px solid #e5ece3}.overview-caption{padding:12px 16px}.overview-caption span{float:none;display:block;margin-top:4px}.sales-page{gap:20px}.page-heading{align-items:flex-start;flex-direction:column;gap:18px}h1{font-size:26px}.page-heading p{font-size:12px}.page-heading>.v-btn{align-self:flex-end}.panel-heading{padding:16px 16px 4px}.list-toolbar{padding:16px}.list-toolbar>.v-input{max-width:100%}.status-tabs{padding:0 6px}.dialog-heading{padding:20px!important}.operation-dialog :deep(.v-card-text){padding:20px!important}.dialog-actions{padding:14px 20px!important}.dialog-heading h2{font-size:18px}.detail-groups{grid-template-columns:1fr}.financial-summary{grid-template-columns:1fr;gap:0}.financial-summary>div{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:14px 16px}.financial-summary>div+div{border-top:1px solid #e0e8d9}.financial-summary strong{margin:0;font-size:15px}.transaction{padding:16px}.detail-groups{gap:16px}.detail-groups section{padding:16px}.sales-table .address{max-width:250px}}
@@ -626,8 +837,14 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
+.order-vat { display:grid; gap:10px; max-width:420px; margin:16px 0 0 auto; padding:16px; background:#f1f8f6; border-radius:12px; font-size:14px; }
+.order-vat>div { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap }
+.order-vat .v-input {max-width:175px;background:white}
+.order-vat small {color:#4d6966}
+.sale-vat-summary { display:flex; justify-content:flex-end; gap:8px 24px; flex-wrap:wrap; margin-top:16px; font-size:14px; }
+.sale-sheet-vat { width: 100px; min-width: 96px; }
 .sale-sheet-batch {
-  width: 42%;
+  width: 30%;
   min-width: 210px;
 }
 
