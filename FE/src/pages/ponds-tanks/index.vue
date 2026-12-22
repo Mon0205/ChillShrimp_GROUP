@@ -16,6 +16,7 @@ const farmContext = useFarmContext()
 const farms = ref([])
 const areas = ref([])
 const tanks = ref([])
+const tankCycles = ref(new Map())
 const loading = ref(true)
 const tanksLoading = ref(false)
 const error = ref('')
@@ -42,7 +43,7 @@ const tankGroups = computed(() => {
   for (const tank of tanks.value) {
     const key = tank.area?.id || tank.areaId || 'unassigned'
     if (!groups.has(key)) groups.set(key, { key, name: tank.area?.name || 'Toàn trại', tanks: [] })
-    groups.get(key).tanks.push(tank)
+    groups.get(key).tanks.push({ ...tank, cycle: tankCycles.value.get(tank.id) })
   }
   return [...groups.values()]
 })
@@ -228,6 +229,18 @@ watch(farmId, async () => {
   error.value = ''
   await Promise.all([loadAreas(), loadTanks()])
 })
+watch([farmId, selectedRole], async ([id, role], _previous, onCleanup) => {
+  tankCycles.value = new Map()
+  if (!id || !['OWNER', 'FARM_MANAGER', 'AREA_MANAGER', 'TECHNICIAN'].includes(role)) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const { data } = await api(`/farms/${encodeURIComponent(id)}/operations/ponds`)
+    if (current) tankCycles.value = new Map(data.map(tank => [tank.id, tank]))
+  } catch {
+    // The pond list remains usable if maintenance information is unavailable.
+  }
+}, { immediate: true })
 watch(() => form.value.areaId, () => {
   if (!farmDialog.value) return
   form.value.responsibleUserId = ''
@@ -310,6 +323,12 @@ onMounted(loadPage)
                       <v-icon icon="mdi-fish" size="14" />{{ formatNumber(tank.currentEstimatedQuantity) }} con
                     </span>
                     <span><v-icon icon="mdi-water-outline" size="14" />{{ formatVolume(tank.volumeM3) }}</span>
+                  </div>
+                  <div v-if="tank.cycle" class="tank-cycle">
+                    <span><strong>{{ tank.cycle.total }}</strong> vụ đã kết thúc</span>
+                    <span v-if="tank.cycle.left != null">
+                      Còn <strong>{{ Math.max(0, tank.cycle.left) }}</strong> vụ đến hạn
+                    </span>
                   </div>
                 </div>
               </button>
@@ -489,4 +508,15 @@ onMounted(loadPage)
 .tank-facts dt { font-size: 11px; color: #506f68; }
 .tank-facts dd { margin: 2px 0 0; color: #086b5c; font-size: 17px; font-weight: 750; }
 .tank-facts small { font-size: 11px; }
+.tank-cycle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid #e0ebe7;
+  color: #506f68;
+  font-size: 11px;
+}
+.tank-cycle strong { color: #086b5c; }
 </style>

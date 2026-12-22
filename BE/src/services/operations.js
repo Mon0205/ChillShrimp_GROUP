@@ -15,7 +15,8 @@ export function scope({ farmId, role, areaId, userId }) {
 export function cycle(tank, now = new Date()) {
   const policy = tank.maintenancePolicy || {}
   const finished = tank.seedBatches.filter((b) => ['sold', 'failed'].includes(b.status))
-  const reset = tank.repairs.find((r) => r.status === 'completed' && r.kind === 'periodic')
+  const completedMaintenance = tank.repairs.filter((r) => r.status === 'completed' && r.kind === 'periodic')
+  const reset = completedMaintenance[0]
   const since = reset?.completedAt || tank.createdAt
   const count = reset ? finished.filter((b) => b.endedAt && b.endedAt > since).length : finished.length
   const left = policy.limit ? policy.limit - count : null
@@ -28,6 +29,7 @@ export function cycle(tank, now = new Date()) {
   const locked = job && !['reported', 'pending'].includes(job.status)
   return {
     total: finished.length,
+    completedMaintenance: completedMaintenance.length,
     count,
     left,
     days,

@@ -300,7 +300,7 @@ const modalTitle = computed(
           ><strong>{{ detail.summary.deadline ? date(detail.summary.deadline) : 'Chưa đặt' }}</strong>
         </div>
         <div>
-          <small>Bảo trì</small
+          <small>Bảo trì định kỳ · {{ detail.summary.completedMaintenance ?? '—' }} lần</small
           ><v-chip
             size="small"
             :color="tones[detail.summary.state] || 'grey-darken-1'"
