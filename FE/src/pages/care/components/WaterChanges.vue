@@ -16,12 +16,6 @@ const {
   farmId, canRecord, farmUrl, loadFarms, tanks, logs, pagination,
   loading, listLoading, saving, error, dialog, formRef, page, pageSize, filters,
 } = useWaterLogs(props.tankId)
-const summary = ref({ averageWaterChangePercentage: null })
-const visibleAverage = computed(() =>
-  farmId.value && !loading.value && !listLoading.value && !error.value
-    ? summary.value.averageWaterChangePercentage
-    : null,
-)
 const selectedTank = computed(() => tanks.value.find(tank => tank.id === filters.value.tankId))
 const form = ref(emptyForm())
 
@@ -62,7 +56,6 @@ async function loadLogs() {
     const result = await api(farmUrl(`/water-change-logs?${buildQuery()}`))
     logs.value = result.data.items
     pagination.value = result.data.pagination
-    summary.value = result.data.summary
   } catch (err) {
     logs.value = []
     error.value = err.message
@@ -147,15 +140,9 @@ watch(pageSize, () => { if (page.value === 1) loadLogs(); else page.value = 1 })
       <div class="filter-row list-controls">
         <slot name="filters" />
         <DateRange v-model="filters" />
-        <dl v-if="visibleAverage != null || selectedTank?.currentEstimatedQuantity != null" class="water-change-metrics">
-          <div v-if="selectedTank?.currentEstimatedQuantity != null">
-            <dt>Giống ước tính</dt>
-            <dd>{{ formatNumber(selectedTank.currentEstimatedQuantity) }} con</dd>
-          </div>
-          <div v-if="visibleAverage != null">
-            <dt>Thay nước trung bình</dt>
-            <dd>{{ formatNumber(visibleAverage) }}%</dd>
-          </div>
+        <dl v-if="selectedTank?.currentEstimatedQuantity != null" class="water-change-metrics">
+          <dt>Giống ước tính</dt>
+          <dd>{{ formatNumber(selectedTank.currentEstimatedQuantity) }} con</dd>
         </dl>
       </div>
 
@@ -207,15 +194,11 @@ h2 { margin:0; font-size:29px; line-height:1.2; font-weight:800; }
 .subtitle { margin:8px 0 0; color:#71827e; font-size:13px; }
 .filter-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .water-change-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
   margin: 0 0 0 auto;
   padding: 7px 12px;
   border-radius: 8px;
   background: #edf7f4;
 }
-.water-change-metrics > div + div { border-left: 1px solid #cfe4df; padding-left: 16px; }
 .water-change-metrics dt { color: #42665e; font-size: 11px; }
 .water-change-metrics dd {
   margin: 0;
