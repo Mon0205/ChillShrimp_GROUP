@@ -9,7 +9,7 @@ import { useSeedBatches } from './composables/useSeedBatches.js'
 import { useRoute, useRouter } from 'vue-router'
 
 const model = useSeedBatches({ groupByStage: true })
-const { farms, batches, loading, listLoading, error, search, statusFilter, farmId, selectedFarm, role, canView, canManage, isTechnician, statusOptions, statusNames, speciesNames, transitions, formatDate, formatQuantity, openInspectionUpload, loadPage, openCreate, openEdit, openDetails, openStatus, statusSaving, statusDialog, selectedBatch, nextStatus, saveStatus, } = model
+const { closingReason, farms, batches, loading, listLoading, error, search, statusFilter, farmId, selectedFarm, role, canView, canManage, isTechnician, statusOptions, statusNames, speciesNames, transitions, formatDate, formatQuantity, openInspectionUpload, loadPage, openCreate, openEdit, openDetails, openStatus, statusSaving, statusDialog, selectedBatch, nextStatus, saveStatus, } = model
 const stageFilter = ref(null)
 watch(farmId, () => { stageFilter.value = null })
 const allStageGroups = computed(() => {
@@ -127,7 +127,8 @@ watch(model.detailDialog, (open) => {
           <v-btn class="form-dialog-close" type="button" icon="mdi-close" size="small" variant="text" aria-label="Đóng form" @click="statusDialog = false" />
           <h2>Cập nhật trạng thái</h2>
         <p>{{ selectedBatch?.batchCode }}</p>
-        <v-select v-model="nextStatus" label="Trạng thái mới" :items="transitions[selectedBatch?.status] || []" />
+        <v-select v-model="nextStatus" label="Trạng thái mới" :items="(transitions[selectedBatch?.status] || []).filter(s=>role!=='AREA_MANAGER'||s.value==='ready_for_sale')" />
+        <v-textarea v-if="['failed','cancelled'].includes(nextStatus)" v-model="closingReason" label="Lý do kết thúc vụ" rows="2" maxlength="500" />
         <div class="dialog-actions"><v-btn variant="text" @click="statusDialog = false">Hủy</v-btn><v-btn color="primary" :disabled="!nextStatus" :loading="statusSaving" @click="saveStatus">Lưu trạng thái</v-btn></div>
       </v-card>
     </v-dialog>

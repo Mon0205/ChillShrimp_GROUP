@@ -113,6 +113,8 @@ model Area {
 }
 
 model PondTank {
+  maintenancePolicy Json? @map("maintenance_policy")
+  repairs PondMaintenance[]
   supplyRequests InventorySupplyRequest[]
   id          String    @id @default(uuid()) @db.Uuid
   farmId      String    @map("farm_id") @db.Uuid
@@ -149,6 +151,9 @@ model PondTank {
 }
 
 model FeedingLog {
+  batchId String? @map("batch_id") @db.Uuid
+  batch SeedBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  @@index([batchId])
   id                 String   @id @default(uuid()) @db.Uuid
   tankId             String   @map("tank_id") @db.Uuid
   performedBy        String   @map("performed_by")
@@ -172,6 +177,9 @@ model FeedingLog {
 }
 
 model WaterChangeLog {
+  batchId String? @map("batch_id") @db.Uuid
+  batch SeedBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  @@index([batchId])
   id                    String   @id @default(uuid()) @db.Uuid
   tankId                String   @map("tank_id") @db.Uuid
   performedBy           String   @map("performed_by")
@@ -189,6 +197,9 @@ model WaterChangeLog {
 }
 
 model WaterParameterLog {
+  batchId String? @map("batch_id") @db.Uuid
+  batch SeedBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  @@index([batchId])
   id                String   @id @default(uuid()) @db.Uuid
   tankId            String   @map("tank_id") @db.Uuid
   recordedBy        String   @map("recorded_by")
@@ -311,6 +322,9 @@ model AlertRead {
 }
 
 model TreatmentLog {
+  batchId String? @map("batch_id") @db.Uuid
+  batch SeedBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  @@index([batchId])
   id          String   @id @default(uuid()) @db.Uuid
   tankId      String   @map("tank_id") @db.Uuid
   performedBy String   @map("performed_by")
@@ -380,6 +394,9 @@ model InventoryTransaction {
 }
 
 model InventorySupplyRequest {
+  maintenanceId String? @map("maintenance_id") @db.Uuid
+  maintenance PondMaintenance? @relation(fields: [maintenanceId], references: [id], onDelete: Restrict)
+  @@index([maintenanceId])
   processedBy String? @map("processed_by")
   processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
   rejectionReason String? @map("rejection_reason")
@@ -426,6 +443,14 @@ model SeedSupplier {
 }
 
 model SeedBatch {
+  endedAt DateTime? @map("ended_at") @db.Timestamptz(6)
+  endReason String? @map("end_reason")
+  endedBy String? @map("ended_by")
+  historyFeedingLog FeedingLog[]
+  historyWaterChangeLog WaterChangeLog[]
+  historyWaterParameterLog WaterParameterLog[]
+  historyTreatmentLog TreatmentLog[]
+  reviewRequest Json? @map("review_request")
   reservedQuantity Int @default(0) @map("reserved_quantity")
   salesItems SalesOrderItem[]
   id                       String    @id @default(uuid()) @db.Uuid
@@ -552,6 +577,8 @@ model Customer {
 }
 
 model SalesOrder {
+  // Null preserves legacy orders whose unit prices already include tax.
+  vatRate String? @map("vat_rate") @db.VarChar(5)
   id String @id @default(uuid()) @db.Uuid
   farmId String @map("farm_id") @db.Uuid
   customerId String @map("customer_id") @db.Uuid
@@ -588,6 +615,7 @@ model SalesOrder {
 }
 
 model SalesOrderItem {
+  vatRate String? @map("vat_rate") @db.VarChar(5)
   id String @id @default(uuid()) @db.Uuid
   orderId String @map("order_id") @db.Uuid
   batchId String @map("batch_id") @db.Uuid
@@ -604,6 +632,7 @@ model SalesOrderItem {
 }
 
 model SalesDelivery {
+  invoices SalesInvoice[]
   id String @id @default(uuid()) @db.Uuid
   orderId String @map("order_id") @db.Uuid
   idempotencyKey String @unique @map("idempotency_key") @db.Uuid
@@ -620,6 +649,7 @@ model SalesDelivery {
 }
 
 model SalesDeliveryItem {
+  vatAmount Decimal? @map("vat_amount") @db.Decimal(18,2)
   id String @id @default(uuid()) @db.Uuid
   deliveryId String @map("delivery_id") @db.Uuid
   orderItemId String @map("order_item_id") @db.Uuid
@@ -682,4 +712,49 @@ model ChatTurn {
   @@index([farmId, userId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([userId])
   @@map("chat_turns")
+}
+
+model PondMaintenance {
+  materials InventorySupplyRequest[]
+  id String @id @default(uuid()) @db.Uuid
+  tankId String @db.Uuid
+  tank PondTank @relation(fields: [tankId], references: [id], onDelete: Restrict)
+  kind String
+  status String
+  description String
+  assignee String?
+  cost Decimal @default(0) @db.Decimal(18,2)
+  checklist Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  completedAt DateTime? @db.Timestamptz(6)
+  @@index([tankId, createdAt])
+}
+
+model SalesInvoice {
+  id String @id @default(uuid()) @db.Uuid
+  deliveryId String @db.Uuid
+  delivery SalesDelivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  code String @unique
+  status String
+  snapshot Json
+  issuedAt DateTime? @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  @@index([deliveryId])
+}
+
+model FarmBillingSetting {
+  farmId String @id @db.Uuid
+  settings Json
+}
+
+model AuditLog {
+  id String @id @default(uuid()) @db.Uuid
+  farmId String @db.Uuid
+  actorId String
+  role String
+  action String
+  entityId String @db.Uuid
+  details Json
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  @@index([farmId, createdAt])
 }

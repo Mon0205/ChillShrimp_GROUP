@@ -25,7 +25,8 @@ const role = computed(() => farmContext.farms.find(farm => farm.id === farmConte
 
 watch(role, value => {
   const restrictedFarmPage = route.path === '/farms' && value === 'WAREHOUSE_STAFF'
-  const restrictedPondPage = route.path === '/ponds-tanks' && !canViewPondTanks(value)
+  const restrictedPondPage = ['/ponds-tanks','/pond-history'].includes(route.path) && !canViewPondTanks(value)
+
   if (farmContext.ready && (restrictedFarmPage || restrictedPondPage)) {
     void router.replace(value === 'WAREHOUSE_STAFF' ? '/inventory-supplies' : '/dashboard')
   }

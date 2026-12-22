@@ -1,4 +1,5 @@
 <script setup>
+import MaintenanceAlerts from '../../components/layout/MaintenanceAlerts.vue'
 import { endOfDay, formatTime, recentDays, startOfDay } from '../../utils/datetime.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -166,6 +167,7 @@ onBeforeUnmount(() => { summaryController?.abort(); feedingController?.abort() }
       </div>
     </section>
 
+    <MaintenanceAlerts :farm="selectedFarm" :refresh="updatedAt" />
     <v-progress-linear v-if="contextLoading" indeterminate color="primary" rounded />
     <div v-else-if="contextError" class="notice error-notice" role="alert">Không tải được danh sách trại: {{ contextError }}</div>
     <v-card v-else-if="!farmContext.farms.length" class="empty-card" elevation="0">

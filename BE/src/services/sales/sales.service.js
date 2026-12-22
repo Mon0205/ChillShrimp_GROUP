@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { recordDelivery, priceWithVat } from './invoice.service.js'
 import { releaseTankIfIdle } from '../farms/pond-tank.service.js'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
@@ -133,7 +134,8 @@ async function draftData(tx,operation,input) {
   const batches=await lockBatches(tx,operation,input.items.map(item=>item.batchId))
   for(const batch of batches.values()) saleable(batch)
   const items=input.items.map(item=>({...item,lineTotal:item.unitPrice.mul(item.quantity)}))
-  const totalAmount=items.reduce((sum,item)=>sum.plus(item.lineTotal),decimal(0))
+  const subtotal=items.reduce((sum,item)=>sum.plus(item.lineTotal),decimal(0))
+  const totalAmount=priceWithVat(subtotal,input.vatRate)
   if(totalAmount.greaterThan('9999999999999999.99')) throw createHttpError(400,'Tổng tiền vượt giới hạn cho phép.')
   const {items:unused,...data}=input
   return {...data,customerName:customer.name,customerPhone:customer.phone,deliveryAddress:customer.address,totalAmount,items:{create:items}}
@@ -151,6 +153,7 @@ export async function updateSalesOrder(operation) {
   const result=await transaction(async tx=>{
     const order=await lockOrder(tx,operation)
     if(order.status!=='draft') throw createHttpError(409,'Chỉ được sửa phiếu nháp.')
+    if ((order.vatRate == null) !== (input.vatRate == null)) throw createHttpError(409,'Không thể đổi cách tính VAT của đơn cũ. Vui lòng tải lại đơn.')
     const data=await draftData(tx,operation,input)
     await tx.salesOrderItem.deleteMany({where:{orderId:order.id}})
     await tx.salesOrder.update({where:{id:order.id},data})
@@ -204,7 +207,8 @@ export async function closeSalesOrder(operation) {
     const order=await lockOrder(tx,operation)
     if(order.status!=='partially_delivered') throw createHttpError(409,'Chỉ đóng được phiếu đã giao một phần. Phiếu chưa giao thì dùng Hủy đơn.')
     const batches=await lockBatches(tx,operation,order.items.map(item=>item.batchId))
-    const newTotal=order.items.reduce((sum,item)=>sum.plus(item.unitPrice.mul(item.deliveredQuantity)),decimal(0))
+    const deliveredNet=order.items.reduce((sum,item)=>sum.plus(item.unitPrice.mul(item.deliveredQuantity)),decimal(0))
+    const newTotal=priceWithVat(deliveredNet,order.vatRate)
     const paid=order.payments.reduce((sum,payment)=>sum.plus(payment.amount),decimal(0))
     const surplus=paid.minus(newTotal)
     if(surplus.gt(0)&&!input.refundAcknowledged) throw createHttpError(400,`Số tiền đã thu vượt giá trị đã giao ${vnd(surplus)} đ: cần xác nhận hoàn lại phần dư để đóng phiếu.`)
@@ -244,11 +248,11 @@ export async function createSalesDelivery(operation) {
       const batch=batches.get(line.batchId);saleable(batch)
       if(batch.reservedQuantity<line.quantity||batch.currentEstimatedQuantity<line.quantity) throw createHttpError(409,'Lượng giữ hàng không đủ.')
       const remaining=batch.currentEstimatedQuantity-line.quantity
-      await tx.seedBatch.update({where:{id:batch.id},data:{currentEstimatedQuantity:{decrement:line.quantity},reservedQuantity:{decrement:line.quantity},...(remaining===0?{status:'sold'}:{})}})
+      await tx.seedBatch.update({where:{id:batch.id},data:{currentEstimatedQuantity:{decrement:line.quantity},reservedQuantity:{decrement:line.quantity},...(remaining===0?{status:'sold',endedBy:operation.actor.id}:{})}})
       await tx.salesOrderItem.update({where:{id:line.orderItemId},data:{deliveredQuantity:{increment:line.quantity}}})
       if(remaining===0) await releaseTankIfIdle(tx,batch.tankId)
     }
-    await tx.salesDelivery.create({data:{orderId:order.id,idempotencyKey:input.idempotencyKey,requestPayload:payload(input),notes:input.notes,createdBy:operation.actor.id,items:{create:input.items}}})
+    await recordDelivery(tx, order, {orderId:order.id,idempotencyKey:input.idempotencyKey,requestPayload:payload(input),notes:input.notes,createdBy:operation.actor.id,items:{create:input.items}})
     await refreshStatus(tx,order)
     return replyOrder(tx,operation)
   })
@@ -289,14 +293,14 @@ export async function quickSale(operation) {
       const batch=batches.get(item.batchId)
       if(batch.currentEstimatedQuantity-batch.reservedQuantity<item.quantity) throw createHttpError(409,'Lô không đủ số lượng khả dụng để bán.')
       const remaining=batch.currentEstimatedQuantity-item.quantity
-      await tx.seedBatch.update({where:{id:batch.id},data:{currentEstimatedQuantity:{decrement:item.quantity},...(remaining===0?{status:'sold'}:{})}})
+      await tx.seedBatch.update({where:{id:batch.id},data:{currentEstimatedQuantity:{decrement:item.quantity},...(remaining===0?{status:'sold',endedBy:operation.actor.id}:{})}})
       if(remaining===0) await releaseTankIfIdle(tx,batch.tankId)
     }
     const actor=operation.actor.id
     const order=await tx.salesOrder.create({data:{...data,items:{create:data.items.create.map(item=>({...item,deliveredQuantity:item.quantity}))},
       farmId:operation.farmId,orderCode:`BG-${randomUUID()}`,status:'completed',createdBy:actor,confirmedBy:actor,confirmedAt:new Date()},include})
     const stamp={orderId:order.id,idempotencyKey:input.idempotencyKey,requestPayload:request,createdBy:actor}
-    await tx.salesDelivery.create({data:{...stamp,notes:null,items:{create:order.items.map(item=>({orderItemId:item.id,quantity:item.quantity}))}}})
+    await recordDelivery(tx, order, {...stamp,notes:null,items:{create:order.items.map(item=>({orderItemId:item.id,quantity:item.quantity}))}}, { quickSale: true })
     await tx.salesPayment.create({data:{...stamp,amount:data.totalAmount,method:input.method,notes:null}})
     return replyOrder(tx,{...operation,orderId:order.id})
   })

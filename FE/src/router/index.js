@@ -37,6 +37,8 @@ const router = createRouter({
     { path: '/ponds-tanks', component: PondsTanksPage, meta: { auth: true } },
     { path: '/seed-suppliers', component: SeedSuppliersPage, meta: { auth: true } },
     { path: '/sales-orders', component: SalesOrdersPage, meta: { auth: true } },
+    { path: '/pond-history', component: () => import('../pages/operations/Ponds.vue'), meta: { auth: true } },
+    { path: '/billing', redirect: to => ({ path: '/sales-orders', query: { search: to.query.order || '' } }) },
     { path: '/customers', component: SalesOrdersPage, meta: { auth: true } },
     { path: '/sales-revenue', component: SalesRevenuePage, meta: { auth: true } },
     { path: '/sales-cost', component: SalesCostPage, meta: { auth: true } },
@@ -77,7 +79,8 @@ router.beforeEach(async (to) => {
       if (to.path === '/select-farm' && context.farms.length < 2) return '/dashboard'
       // Warehouse staff have no dashboard: their work is all in Inventory.
       const role = context.farms.find((farm) => farm.id === context.farmId)?.role
-      if (to.path === '/ponds-tanks' && !canViewPondTanks(role)) return role === 'WAREHOUSE_STAFF' ? '/inventory-supplies' : '/dashboard'
+      if (['/ponds-tanks','/pond-history'].includes(to.path) && !canViewPondTanks(role)) return role === 'WAREHOUSE_STAFF' ? '/inventory-supplies' : '/dashboard'
+
       if (['/dashboard', '/farms'].includes(to.path) && role === 'WAREHOUSE_STAFF') return '/inventory-supplies'
     } catch {
       if (to.path !== '/select-farm') return { path: '/select-farm', query: { redirect: to.fullPath } }

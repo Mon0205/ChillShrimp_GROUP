@@ -83,6 +83,7 @@ const rangeError = computed(() => {
 })
 
 const money = (value) => `${formatNumber(value || 0, { maximumFractionDigits: 0 })} đ`
+const taxMoney = value => `${formatNumber(value || 0, { maximumFractionDigits: 2 })} đ`
 const count = (value) => formatNumber(value || 0)
 const monthLabel = (key) => { const [year, month, day] = key.split('-'); return day ? `${day}/${month}/${year}` : `${month}/${year}` }
 // One column of the chart and one row of the table: a month, a day or a week (named by its Monday).
@@ -195,6 +196,8 @@ function exportReport() {
       rows: seriesRows.value.map((r) => [seriesLabel(r.month), n(r.revenue), r.deliveredQuantity, n(r.orderValue), n(r.collected)]),
       total: ['Tổng', n(data.totals.revenue), data.totals.deliveredQuantity, n(data.totals.orderValue), n(data.totals.collected)] },
     { title: 'Còn phải thu (tại thời điểm xuất)', head: ['Số tiền (đ)', 'Số đơn còn nợ'], rows: [[n(data.outstanding.amount), data.outstanding.orders]] },
+    { title: 'VAT theo ngày xuất hóa đơn', head: ['Thuế suất', 'Trước thuế (đ)', 'VAT (đ)', 'Tổng (đ)'],
+      rows: (data.taxRows || []).map(r => [r.rate === 'KCT' ? 'Không chịu thuế' : r.rate + '%', n(r.net), n(r.tax), n(r.gross)]) },
     detail)
 }
 
@@ -321,6 +324,20 @@ onBeforeUnmount(() => controller?.abort())
           </div>
         </section>
 
+        <section class="card" aria-label="Báo cáo thuế">
+          <h2>Thuế VAT theo ngày xuất hóa đơn</h2>
+          <p v-if="!report.taxRows?.length">Chưa có hóa đơn đã xuất trong kỳ.</p>
+          <v-table v-else density="compact">
+            <thead><tr><th>Thuế suất</th><th>Trước thuế</th><th>VAT</th><th>Tổng sau thuế</th></tr></thead>
+            <tbody>
+              <tr v-for="row in report.taxRows" :key="row.rate">
+                <td>{{ row.rate === 'KCT' ? 'Không chịu thuế' : row.rate + '%' }}</td>
+                <td>{{ taxMoney(row.net) }}</td><td>{{ taxMoney(row.tax) }}</td><td>{{ taxMoney(row.gross) }}</td>
+              </tr>
+            </tbody>
+            <tfoot><tr><th>Tổng</th><th v-for="field in ['net','tax','gross']" :key="field">{{ taxMoney(report.taxRows.reduce((sum,row)=>sum+Number(row[field]),0).toFixed(2)) }}</th></tr></tfoot>
+          </v-table>
+        </section>
         <section v-if="!hasSales" class="card empty">
           <h2>Chưa có doanh thu trong khoảng này</h2>
           <p>Không có đơn xác nhận, lần giao hay khoản thu nào {{ rangeText.toLowerCase() }}.</p>

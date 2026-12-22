@@ -1,4 +1,5 @@
 <script setup>
+import MaintenanceAlerts from './MaintenanceAlerts.vue'
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { logout, useAuth } from '../../composables/auth.js'
@@ -40,6 +41,7 @@ async function signOut() {
       <router-link class="navbar-brand" to="/dashboard" aria-label="ChillShrimp Dashboard"><span class="navbar-brand-mark"><img src="../../assets/login/logo.svg" alt="" width="32" height="32" /></span><span class="navbar-brand-copy">Chill<span>Shrimp</span></span></router-link>
       <v-spacer />
       <div class="topbar-actions">
+        <MaintenanceAlerts compact :farm="selectedFarm" />
       <v-select
         v-if="farmContext.farms.length > 1"
         class="navbar-farm-select"

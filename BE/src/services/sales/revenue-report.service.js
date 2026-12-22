@@ -168,7 +168,7 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
   const { keys, start, end } = periodsBetween(period, from, to)
   const inFarms = inFarmsSql(farmIds)
 
-  const [deliveredRows, orderValueRows, collectedRows, outstandingRows, refundRows, surplusRows] = await prisma.$transaction([
+  const [deliveredRows, orderValueRows, collectedRows, outstandingRows, refundRows, surplusRows, taxRows] = await prisma.$transaction([
     prisma.$queryRaw(Prisma.sql`
       SELECT o."farm_id"::text AS "farmId", ${periodSql('d."created_at"', period)} AS "month",
              COALESCE(SUM(di."quantity" * oi."unit_price"), 0)::text AS "revenue",
@@ -220,6 +220,17 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
       WHERE ${inFarms} AND o."status" <> 'cancelled' AND paid."amount" > o."total_amount"
         AND o."updated_at" >= ${start} AND o."updated_at" < ${end}
       GROUP BY 1, 2`),
+    // Tax is attributed to the invoice issue date, independently of delivery and payment.
+    prisma.$queryRaw(Prisma.sql`
+      SELECT line->>'rate' AS rate, SUM((line->>'net')::numeric)::text AS net,
+             SUM((line->>'tax')::numeric)::text AS tax, SUM((line->>'gross')::numeric)::text AS gross
+      FROM "SalesInvoice" i
+      JOIN sales_deliveries d ON d.id = i."deliveryId"
+      JOIN sales_orders o ON o.id = d.order_id
+      CROSS JOIN LATERAL jsonb_array_elements(i.snapshot->'lines') AS line
+      WHERE ${inFarms} AND i.status IN ('issued','pending_cancel')
+        AND i."issuedAt" >= ${start} AND i."issuedAt" < ${end}
+      GROUP BY 1 ORDER BY 1`),
   ])
 
   const byMonth = new Map()
@@ -248,6 +259,7 @@ export async function getRevenueSummary({ farmId, farmIds = [farmId], from, to, 
     period,
     range: { from: keys[0], to: keys[keys.length - 1] },
     totals: shapeFigures(totals.get('all')),
+    taxRows,
     ...series,
     outstanding: outstandingOf(outstandingRows),
     byFarm: farmIds.map((id) => ({

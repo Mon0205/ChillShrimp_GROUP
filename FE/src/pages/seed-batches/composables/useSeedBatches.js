@@ -41,6 +41,7 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   const selectedBatch = ref(null)
   const form = ref(emptyForm())
   const nextStatus = ref('')
+  const closingReason = ref('')
 
   function emptyForm() {
     return {
@@ -201,6 +202,7 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   function openStatus(batch) {
     selectedBatch.value = batch
     nextStatus.value = ''
+    closingReason.value = ''
     statusDialog.value = true
   }
 
@@ -208,7 +210,7 @@ export function useSeedBatches({ groupByStage = false } = {}) {
     if (!nextStatus.value || !selectedBatch.value) return
     statusSaving.value = true
     try {
-      await api(`${batchUrl(selectedBatch.value.id)}/status`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus.value }) })
+      await api(`${batchUrl(selectedBatch.value.id)}/status`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus.value, reason: closingReason.value }) })
       statusDialog.value = false
       showToast('Đã cập nhật trạng thái lô giống.', 'success')
       await loadBatches()
@@ -228,5 +230,5 @@ export function useSeedBatches({ groupByStage = false } = {}) {
   watch([farmId, search, statusFilter, pageSize, page], loadBatches)
   onMounted(loadPage)
 
-  return { farms, batches, suppliers, tanks, loading, listLoading, saving, statusSaving, error, search, statusFilter, page, pageSize, pagination, formDialog, detailDialog, statusDialog, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, formRef, editingBatch, selectedBatch, form, nextStatus, farmId, selectedFarm, role, canView, canManage, isTechnician, pageCount, statusOptions, speciesOptions, statusNames, speciesNames, requiredRule, batchCodeRules, lengthRule, dateOrderError, transitions, formatDate, formatTimestamp, formatQuantity, aiInspectionStatusNames, aiInspectionStatusClasses, formatInspectionValue, inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, uploadCapturedImage, captureInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection, loadPage, openCreate, openEdit, saveBatch, saveReceipts, openDetails, openDetailsById, openStatus, saveStatus, ref }
+  return { closingReason, farms, batches, suppliers, tanks, loading, listLoading, saving, statusSaving, error, search, statusFilter, page, pageSize, pagination, formDialog, detailDialog, statusDialog, inspectionDialog, aiInspections, selectedAiInspection, inspectionUploading, inspectionSaving, inspectionAnalyzingId, aiInspectionLoading, inspectionBatch, aiInspectionError, inspectionForm, formRef, editingBatch, selectedBatch, form, nextStatus, farmId, selectedFarm, role, canView, canManage, isTechnician, pageCount, statusOptions, speciesOptions, statusNames, speciesNames, requiredRule, batchCodeRules, lengthRule, dateOrderError, transitions, formatDate, formatTimestamp, formatQuantity, aiInspectionStatusNames, aiInspectionStatusClasses, formatInspectionValue, inspectionPaging, openInspectionUpload, loadAiInspectionHistory, runAiInspection, uploadInspectionImage, uploadCapturedImage, captureInspectionImage, confirmPendingUpload, discardPendingUpload, saveInspectionImage, saveInspectionReview, deleteAiInspection, loadPage, openCreate, openEdit, saveBatch, saveReceipts, openDetails, openDetailsById, openStatus, saveStatus, ref }
 }

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { guardStocking } from '../operations.js'
 import { releaseTankIfIdle } from '../farms/pond-tank.service.js'
 import { vietnamDay } from '../dashboard/summary.service.js'
 import { prisma } from '../../config/prisma.js'
@@ -183,6 +184,7 @@ async function receiveSeedBatch(tx, { farmId, tankScope }, { data, tankId, initi
   if (tank.status !== 'empty') throw createHttpError(409, 'Ao/bể phải ở trạng thái trống để tiếp nhận lô giống.')
   if (tank.areaId && tank.area?.status !== 'active') throw createHttpError(409, 'Khu vực của ao/bể đã ngừng hoạt động.')
 
+  await guardStocking(tx,tank,data.stockedDate)
   if (supplierId) {
     const supplier = await tx.seedSupplier.findFirst({ where: { id: supplierId, farmId }, select: { id: true } })
     if (!supplier) throw createHttpError(400, 'Nhà cung cấp không tồn tại trong trang trại này.')
@@ -275,7 +277,11 @@ export async function updateSeedBatch(context) {
       if (!isSeedBatchEditable(current.status)) throw createHttpError(409, 'Không thể cập nhật thông tin lô đã kết thúc.')
       validateDateOrder(data, current)
       if (data.currentEstimatedQuantity !== undefined && data.currentEstimatedQuantity < (current.reservedQuantity ?? 0)) throw createHttpError(409, 'Số lượng ước tính không được thấp hơn lượng đã giữ cho phiếu bán.')
-      if (data.currentEstimatedQuantity === 0) data.status = 'failed'
+      if (data.currentEstimatedQuantity === 0) {
+        if (context.membership.role === 'AREA_MANAGER') throw createHttpError(403, 'Cần quản lý trại xác nhận kết thúc vụ.')
+        data.status = 'failed'
+        data.endedBy = context.membership.userId
+      }
       const item = await tx.seedBatch.update({
         where: { id: current.id }, data,
         include: { tank: { include: { area: { select: { id: true, code: true, name: true } } } }, supplier: true },
@@ -295,6 +301,9 @@ export async function updateSeedBatchStatus(context) {
     throw createHttpError(403, 'Chỉ Chủ trại, Quản lý trại hoặc Quản lý khu vực được cập nhật trạng thái lô giống.')
   }
   const status = context.input.status
+  if (['failed','cancelled'].includes(status) && context.membership.role === 'AREA_MANAGER') {
+    throw createHttpError(403, 'Chỉ chủ trại hoặc quản lý trại được kết thúc vụ.')
+  }
   if (!BATCH_STATUSES.includes(status)) throw createHttpError(400, 'Trạng thái lô giống không hợp lệ.')
   const existing = await findBatch(context, context.batchId)
   if (!BATCH_STATUS_TRANSITIONS[existing.status]?.includes(status)) {
@@ -307,7 +316,9 @@ export async function updateSeedBatchStatus(context) {
     if (!current) throw createHttpError(404, 'Không tìm thấy lô giống trong phạm vi được cấp quyền.')
     if (!BATCH_STATUS_TRANSITIONS[current.status]?.includes(status)) throw createHttpError(409, 'Trạng thái lô vừa thay đổi hoặc không được phép chuyển trực tiếp.')
     if (['failed', 'cancelled', 'sold'].includes(status) && current.reservedQuantity > 0) throw createHttpError(409, 'Không thể kết thúc lô đang giữ hàng cho phiếu bán.')
-    await tx.seedBatch.update({ where: { id: current.id }, data: { status } })
+    await tx.seedBatch.update({ where: { id: current.id }, data: { status,
+      ...(['failed','cancelled'].includes(status) ? { endedBy: context.membership.userId, endReason: String(context.input.reason || '').slice(0,500) || null } : {})
+    } })
     if (['failed', 'cancelled'].includes(status)) await releaseTankIfIdle(tx, current.tankId)
     return tx.seedBatch.findFirst({ where: { id: current.id, ...scopedBatchWhere(context) }, include: { tank: { include: { area: { select: { id: true, code: true, name: true } } } }, supplier: true } })
   })
